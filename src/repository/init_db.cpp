@@ -1,0 +1,14 @@
+#include <fstream>
+#include <pqxx/pqxx>
+#include <sstream>
+
+void apply_migration(pqxx::connection& conn, const std::string& filepath) {
+    std::ifstream file(filepath);
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+    std::string sql = buffer.str();
+
+    pqxx::work w(conn);
+    w.exec(sql);
+    w.commit();
+}
