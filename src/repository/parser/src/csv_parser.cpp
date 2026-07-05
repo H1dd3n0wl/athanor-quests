@@ -1,6 +1,5 @@
 #include "csv_parser.hpp"
 #include <iostream>
-#include <rapidcsv.h>
 
 CsvParser::CsvParser(const ParserConfig& cfg, const std::string& fileName,
                      RowHandler handler)
@@ -8,7 +7,6 @@ CsvParser::CsvParser(const ParserConfig& cfg, const std::string& fileName,
       handler_(std::move(handler)) {}
 
 void CsvParser::parse() {
-
     rapidcsv::Document doc(filePath_, rapidcsv::LabelParams(0, -1),
                            rapidcsv::SeparatorParams(delim_[0]));
     for (size_t r = 0; r < doc.GetRowCount(); ++r) {

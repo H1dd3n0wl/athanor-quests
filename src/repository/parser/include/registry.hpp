@@ -1,8 +1,27 @@
 #pragma once
-#include <unordered_map>
-#include <functional>
-#include <string>
+
 #include "csv_parser.hpp"
+#include <functional>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+
+#include "handlers/athanor_artifact.hpp"
+#include "handlers/athanor_creature.hpp"
+#include "handlers/athanor_fraction.hpp"
+#include "handlers/athanor_horse.hpp"
+#include "handlers/athanor_item.hpp"
+#include "handlers/athanor_potion.hpp"
+#include "handlers/athanor_skill.hpp"
+#include "handlers/athanor_spell.hpp"
+#include "handlers/pseudonor_artifact.hpp"
+#include "handlers/pseudonor_fraction.hpp"
+#include "handlers/pseudonor_horse.hpp"
+#include "handlers/pseudonor_item.hpp"
+#include "handlers/pseudonor_skill.hpp"
+#include "handlers/pseudonor_spell.hpp"
+#include "handlers/pseudonor_stone.hpp"
 
 class ParserRegistry {
 public:
@@ -14,3 +33,5 @@ public:
 private:
     std::unordered_map<std::string, Creator> registry_;
 };
+
+ParserRegistry createRegistry();
