@@ -1,8 +1,11 @@
 #include "csv_parser.hpp"
 #include "registry.hpp"
+#include <filesystem>
 #include <fstream>
 #include <pqxx/pqxx>
 #include <sstream>
+
+namespace fs = std::filesystem;
 
 void prepare_data() {
     ParserRegistry registry = createRegistry();
@@ -12,10 +15,22 @@ void prepare_data() {
     ParserConfig pseudonor_config;
     pseudonor_config.base_path = "../../database/seed_data/pseudonor_entries/";
 
-    auto athanor_artifact_handler = registry.create("athanor_artifact");
-    CsvParser athanor_artifact_parser(athanor_config, "artifacts.csv",
-                                      athanor_artifact_handler);
-    athanor_artifact_parser.parse();
+    std::string result_path = "../../database/prepared_data/";
+
+    std::vector<std::string> athanor_entries = {
+        "artifact", "creature", "fraction", "horse",
+        "item",     "potion",   "skill",    "spell"};
+
+    std::string item = "fraction";
+    std::string entrie = "athanor_" + item;
+    std::string init_file = item + "s.csv";
+    std::string result_file = result_path + entrie + "s.csv";
+    if (!fs::exists(result_file)) {
+        auto athanor_artifact_handler = registry.create(entrie);
+        CsvParser athanor_artifact_parser(athanor_config, init_file,
+                                          athanor_artifact_handler);
+        athanor_artifact_parser.parse();
+    }
 }
 
 void apply_migration(pqxx::connection& conn, const std::string& filepath) {
