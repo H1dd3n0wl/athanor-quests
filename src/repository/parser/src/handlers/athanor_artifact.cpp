@@ -3,8 +3,6 @@
 #include <fstream>
 #include <iostream>
 
-namespace fs = std::filesystem;
-
 AthanorArtifactHandler::AthanorArtifactHandler() {
     resultTable_ =
         CsvTable("../../database/prepared_data/athanor_artifacts.csv",
@@ -25,21 +23,20 @@ void AthanorArtifactHandler::operator()(
     size_t rarity_idx = rarityTable_.findRow("name", rarity);
     if (slot_idx == -1) {
         int cnt = artifactSlotTable_.rowCount();
-        artifactSlotTable_.appendRow({std::to_string(cnt), slot});
+        artifactSlotTable_.appendRow({std::to_string(cnt + 1), slot});
         slot_idx = cnt;
     }
     if (rarity_idx == -1) {
         int cnt = rarityTable_.rowCount();
-        rarityTable_.appendRow({std::to_string(cnt), rarity});
+        rarityTable_.appendRow({std::to_string(cnt + 1), rarity});
         rarity_idx = cnt;
     }
 
-    int cur_id = resultTable_.rowCount();
+    slot_idx++;
+    rarity_idx++;
+
+    int cur_id = resultTable_.rowCount() + 1;
     resultTable_.appendRow({std::to_string(cur_id), name,
                             std::to_string(slot_idx),
                             std::to_string(rarity_idx), description});
-
-    // если слот есть то хорошо, если нет то добавляем его в конец
-    // то же самое с редкостью
-    // остальные значения переписываем
 }
