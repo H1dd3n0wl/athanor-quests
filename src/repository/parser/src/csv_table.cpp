@@ -31,10 +31,6 @@ int CsvTable::findRow(const std::string& column,
     return -1;
 }
 
-int CsvTable::getId(size_t& rowIndex) const {
-    return doc_.GetCell<int>("id", rowIndex);
-}
-
 size_t CsvTable::rowCount() const { return doc_.GetRowCount(); }
 
 void CsvTable::appendRow(const std::vector<std::string>& row) {

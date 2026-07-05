@@ -21,7 +21,7 @@ void prepare_data() {
         "artifact", "creature", "fraction", "horse",
         "item",     "potion",   "skill",    "spell"};
 
-    std::string item = "fraction";
+    std::string item = "creature";
     std::string entrie = "athanor_" + item;
     std::string init_file = item + "s.csv";
     std::string result_file = result_path + entrie + "s.csv";
