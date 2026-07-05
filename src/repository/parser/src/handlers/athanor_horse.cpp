@@ -9,7 +9,7 @@ AthanorHorseHandler::AthanorHorseHandler() {
     elementsTable_ =
         CsvTable("../../database/prepared_data/elements.csv", {"id", "name"});
     horseToElementTable_ =
-        CsvTable("../../database/prepared_data/horse_elements.csv",
+        CsvTable("../../database/prepared_data/athanor_horse_elements.csv",
                  {"horse_id", "element_id"});
 }
 
