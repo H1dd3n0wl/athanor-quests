@@ -1,7 +1,46 @@
 #include "handlers/pseudonor_horse.hpp"
 #include <iostream>
 
+PseudonorHorseHandler::PseudonorHorseHandler() {
+    std::string dbPath = "../../database/prepared_data/";
+
+    resultTable_ = CsvTable(
+        dbPath + "pseudonor_horses.csv",
+        {"id", "name", "cost", "cost_status", "rarity", "description"});
+    rarityTable_ = CsvTable(dbPath + "rarity.csv", {"id", "name"});
+    elementsTable_ = CsvTable(dbPath + "elements.csv", {"id", "name"});
+    horseToElementTable_ = CsvTable(dbPath + "psseudonor_horse_elements.csv",
+                                    {"horse_id", "element_id"});
+}
+
 void PseudonorHorseHandler::operator()(
     const std::vector<std::string>& columns) {
-    std::cout << "I'm an Pseudonor horse csv parser!\n";
+    int cur_id = resultTable_.rowCount() + 1;
+
+    std::string cost_number;
+    for (int i = 0; isdigit(columns[1][i]); ++i) {
+        cost_number += columns[1][i];
+    }
+    std::string cost_status = "normal";
+    if (cost_number.empty()) {
+        cost_status = columns[1];
+    }
+
+    int element_idx = elementsTable_.findRow("name", columns[2]);
+    if (element_idx != -1) {
+        horseToElementTable_.appendRow(
+            {std::to_string(cur_id), std::to_string(element_idx + 1)});
+    }
+
+    int rarity_idx = rarityTable_.findRow("name", columns[3]);
+    if (rarity_idx == -1) {
+        int cnt = rarityTable_.rowCount();
+        rarityTable_.appendRow({std::to_string(cnt + 1), columns[3]});
+        rarity_idx = cnt;
+    }
+
+    std::vector<std::string> result_row = {
+        std::to_string(cur_id),         columns[0], cost_number, cost_status,
+        std::to_string(rarity_idx + 1), columns[4]};
+    resultTable_.appendRow(result_row);
 }
