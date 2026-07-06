@@ -2,8 +2,9 @@
 #include <sstream>
 
 AthanorHorseHandler::AthanorHorseHandler() {
-    resultTable_ = CsvTable("../../database/prepared_data/athanor_horses.csv",
-                            {"id", "name", "cost", "rarity", "description"});
+    resultTable_ = CsvTable(
+        "../../database/prepared_data/athanor_horses.csv",
+        {"id", "name", "cost", "cost_status", "rarity", "description"});
     rarityTable_ =
         CsvTable("../../database/prepared_data/rarity.csv", {"id", "name"});
     elementsTable_ =
@@ -19,7 +20,10 @@ void AthanorHorseHandler::operator()(const std::vector<std::string>& columns) {
     for (int i = 0; isdigit(columns[1][i]); ++i) {
         cost_number += columns[1][i];
     }
-    std::string cost = cost_number.empty() ? columns[1] : cost_number;
+    std::string cost_status = "normal";
+    if (cost_number.empty()) {
+        cost_status = columns[1];
+    }
 
     std::string element;
     std::stringstream element_split(columns[2]);
@@ -39,8 +43,8 @@ void AthanorHorseHandler::operator()(const std::vector<std::string>& columns) {
         rarity_idx = cnt;
     }
 
-    std::vector<std::string> result_row = {std::to_string(cur_id), columns[0],
-                                           cost, std::to_string(rarity_idx + 1),
-                                           columns[4]};
+    std::vector<std::string> result_row = {
+        std::to_string(cur_id),         columns[0], cost_number, cost_status,
+        std::to_string(rarity_idx + 1), columns[4]};
     resultTable_.appendRow(result_row);
 }
