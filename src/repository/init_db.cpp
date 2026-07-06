@@ -21,15 +21,18 @@ void prepare_data() {
         "artifact", "creature", "fraction", "horse",
         "item",     "potion",   "skill",    "spell"};
 
-    std::string item = "spell";
-    std::string entrie = "athanor_" + item;
+    std::vector<std::string> pseudonor_entries = {
+        "artifact", "stone", "fraction", "horse", "item", "skill", "spell"};
+
+    std::string item = "artifact";
+    std::string entrie = "pseudonor_" + item;
     std::string init_file = item + "s.csv";
     std::string result_file = result_path + entrie + "s.csv";
     if (!fs::exists(result_file)) {
-        auto athanor_artifact_handler = registry.create(entrie);
-        CsvParser athanor_artifact_parser(athanor_config, init_file,
-                                          athanor_artifact_handler);
-        athanor_artifact_parser.parse();
+        auto pseudonor_artifact_handler = registry.create(entrie);
+        CsvParser pseudonor_artifact_parser(pseudonor_config, init_file,
+                                          pseudonor_artifact_handler);
+        pseudonor_artifact_parser.parse();
     }
 }
 
