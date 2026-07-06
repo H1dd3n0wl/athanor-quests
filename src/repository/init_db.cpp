@@ -22,7 +22,7 @@ void prepare_data() {
         "item",     "potion",   "skill",    "spell"};
 
     std::vector<std::string> pseudonor_entries = {
-        "artifact", "stone", "fraction", "horse", "item", "skill", "spell"};
+        "artifact", "fraction", "horse", "item", "skill", "spell", "stone"};
 
     std::string item = "artifact";
     std::string entrie = "pseudonor_" + item;
@@ -31,7 +31,7 @@ void prepare_data() {
     if (!fs::exists(result_file)) {
         auto pseudonor_artifact_handler = registry.create(entrie);
         CsvParser pseudonor_artifact_parser(pseudonor_config, init_file,
-                                          pseudonor_artifact_handler);
+                                            pseudonor_artifact_handler);
         pseudonor_artifact_parser.parse();
     }
 }
