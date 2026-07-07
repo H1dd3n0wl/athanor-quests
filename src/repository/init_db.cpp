@@ -24,7 +24,7 @@ void prepare_data() {
     std::vector<std::string> pseudonor_entries = {
         "artifact", "fraction", "horse", "item", "skill", "spell", "stone"};
 
-    std::string item = "item";
+    std::string item = "skill";
     std::string entrie = "pseudonor_" + item;
     std::string init_file = item + "s.csv";
     std::string result_file = result_path + entrie + "s.csv";
