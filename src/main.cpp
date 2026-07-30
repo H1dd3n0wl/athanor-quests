@@ -7,8 +7,7 @@ using namespace std;
 int main() {
 
     try {
-
-        prepare_data();
+        try_tools();
 
         // pqxx::connection conn("host=localhost dbname=aq_db "
         //                       "user=postgres password=123");
