@@ -1,40 +1,100 @@
-#include "csv_parser.hpp"
-#include "registry.hpp"
+#include "parser/include/CsvTable.hpp"
+#include "parser/include/TableContainer.hpp"
+#include "parser/tools.cpp"
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <pqxx/pqxx>
 #include <sstream>
 
 namespace fs = std::filesystem;
 
-void prepare_data() {
-    ParserRegistry registry = createRegistry();
-
-    ParserConfig athanor_config;
-    athanor_config.base_path = "../../database/seed_data/athanor_entries/";
-    ParserConfig pseudonor_config;
-    pseudonor_config.base_path = "../../database/seed_data/pseudonor_entries/";
+void init_table_container(TableContainer& container) {
 
     std::string result_path = "../../database/prepared_data/";
+    std::string athanor_entrie = "../../database/seed_data/athanor_entries/";
+    std::string pseudonor_entrie =
+        "../../database/seed_data/pseudonor_entries/";
 
-    std::vector<std::string> athanor_entries = {
-        "artifact", "creature", "fraction", "horse",
-        "item",     "potion",   "skill",    "spell"};
+    std::vector<std::string> default_columns = {"id", "name"};
 
-    std::vector<std::string> pseudonor_entries = {
-        "artifact", "fraction", "horse", "item", "skill", "spell", "stone"};
+    std::vector<tableConfig> all_tables_cfgs = {
+        {"world", result_path, ',', default_columns},
+        {"rarity", result_path, ',', default_columns},
+        {"element", result_path, ',', default_columns},
+        {"artifact_slot", result_path, ',', default_columns},
+        {"equipment_slot", result_path, ',', default_columns},
+        {"equipment_type", result_path, ',', default_columns},
+        {"character_class", result_path, ',', default_columns},
+        {"skill_type", result_path, ',', default_columns},
+        {"spell_type", result_path, ',', default_columns},
+        {"artifact_group", result_path, ',', {"id", "world_id", "name"}},
+        {"fraction",
+         result_path,
+         ',',
+         {"id", "world_id", "name", "race", "money", "power", "magic", "tech",
+          "friendship", "resources", "place", "capital", "description"}},
+        {"creature",
+         result_path,
+         ',',
+         {"id", "world_id", "name", "level", "drop_text", "description"}},
+        {"creature_habitations",
+         result_path,
+         ',',
+         {"creature_id", "fraction_id"}},
+        {"horse",
+         result_path,
+         ',',
+         {"id", "world_id", "name", "cost", "rarity_id", "description"}},
+        {"horse_element", result_path, ',', {"horse_id", "element_id"}},
+        {"artifact",
+         result_path,
+         ',',
+         {"id", "source_world_id", "name", "slot_id", "rarity_id", "group_id",
+          "description"}},
+        {"world_artifact", result_path, ',', {"world_id", "artifact_id"}},
+        {"item_template",
+         result_path,
+         ',',
+         {"id", "world_id", "name", "cost", "rarity_id", "equipment_type_id",
+          "description"}},
+        {"item_element", result_path, ',', {"item_id", "element_id"}},
+        {"item_fraction", result_path, ',', {"item_id", "fraction_id"}},
+        {"pseudonor_stone",
+         result_path,
+         ',',
+         {"id", "name", "rarity_id", "description"}},
+        {"item_stone", result_path, ',', {"item_id", "stone_id"}},
+        {"gem", result_path, ',', {"id", "name", "rarity_id", "description"}},
+        {"spell",
+         result_path,
+         ',',
+         {"id", "world_id", "name", "spell_type_id", "level", "description"}},
+        {"spell_element", result_path, ',', {"spell_id", "element_id"}},
+        {"skill",
+         result_path,
+         ',',
+         {"id", "world_id", "name", "class_id", "type_id", "cost",
+          "description"}},
+        {"skill_requirement",
+         result_path,
+         ',',
+         {"skill_id", "required_skill_id"}},
+        {"custom_skill_requirement",
+         result_path,
+         ',',
+         {"id", "skill_id", "requirement"}},
+    };
 
-    std::string item = "spell";
-    std::string entrie = "pseudonor_" + item;
-    std::string init_file = item + "s.csv";
-    std::string result_file = result_path + entrie + "s.csv";
-    if (!fs::exists(result_file)) {
-        auto pseudonor_artifact_handler = registry.create(entrie);
-        CsvParser pseudonor_artifact_parser(pseudonor_config, init_file,
-                                            pseudonor_artifact_handler);
-        pseudonor_artifact_parser.parse();
+    for (const auto& cfg : all_tables_cfgs) {
+        container.registerTable(cfg.table_name, [cfg]() {
+            // Таблица создастся ТОЛЬКО при первом getTable()
+            return std::make_shared<CsvTable>(cfg);
+        });
     }
 }
+
+void prepare_data() {}
 
 void apply_migration(pqxx::connection& conn, const std::string& filepath) {
     std::ifstream file(filepath);

@@ -1,0 +1,36 @@
+#pragma once
+
+#include "rapidcsv.h"
+#include <string>
+#include <vector>
+
+struct tableConfig {
+    std::string table_name;
+    std::string filepath;
+    char delimiter;
+    std::vector<std::string> columns;
+};
+
+class CsvTable {
+public:
+    CsvTable() = default;
+    CsvTable(const tableConfig& cfg);
+
+    int getRowIdx(const std::string& column_name, const std::string& data);
+    int getId(int row_idx);
+    int getLastId();
+    int rowCount() const;
+    std::vector<std::string> getRow(int row_idx);
+    void appendRow(const std::vector<std::string>& row);
+
+    ~CsvTable() = default;
+
+private:
+    int last_used_id;
+    std::string file_;
+    char delim_;
+    std::vector<std::string> columns_;
+    rapidcsv::Document doc_;
+
+    void create_empty_table_();
+};
