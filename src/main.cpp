@@ -7,7 +7,7 @@ using namespace std;
 int main() {
 
     try {
-        try_tools();
+        prepare_data();
 
         // pqxx::connection conn("host=localhost dbname=aq_db "
         //                       "user=postgres password=123");
@@ -21,6 +21,6 @@ int main() {
         // txn.commit();
 
     } catch (std::exception const& e) {
-        cerr << e.what();
+        cerr << e.what() << '\n';
     }
 }

@@ -4,7 +4,7 @@
 #include <string_view>
 #include <vector>
 
-namespace tools {
+namespace utils {
 
 void trim(std::string& str) {
     const char* whitespace = " \t\n\r\f\v";

@@ -1,9 +1,10 @@
+#include "parser/include/handlers/AthanorHorseParser.hpp"
 #include "parser/include/CsvTable.hpp"
 #include "parser/include/TableContainer.hpp"
-#include "parser/tools.cpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <pqxx/pqxx>
 #include <sstream>
 
@@ -45,7 +46,8 @@ void init_table_container(TableContainer& container) {
         {"horse",
          result_path,
          ',',
-         {"id", "world_id", "name", "cost", "rarity_id", "description"}},
+         {"id", "world_id", "name", "cost", "cost_status", "rarity_id",
+          "description"}},
         {"horse_element", result_path, ',', {"horse_id", "element_id"}},
         {"artifact",
          result_path,
@@ -84,17 +86,31 @@ void init_table_container(TableContainer& container) {
          result_path,
          ',',
          {"id", "skill_id", "requirement"}},
+        {"horses",
+         athanor_entrie,
+         ';',
+         {"name", "cost", "element", "rarity", "desc"}},
     };
 
     for (const auto& cfg : all_tables_cfgs) {
         container.registerTable(cfg.table_name, [cfg]() {
-            // Таблица создастся ТОЛЬКО при первом getTable()
             return std::make_shared<CsvTable>(cfg);
         });
     }
 }
 
-void prepare_data() {}
+void prepare_data() {
+    TableContainer instance;
+    init_table_container(instance);
+    auto athanor_horses = instance.getTable("horses");
+    auto result_horses = instance.getTable("horse");
+    auto rarities = instance.getTable("rarity");
+    auto horse_to_elements = instance.getTable("horse_element");
+    auto elements = instance.getTable("element");
+    auto horse_parser = std::make_unique<AthanorHorseParser>(
+        athanor_horses, result_horses, rarities, horse_to_elements, elements);
+    horse_parser->parse();
+}
 
 void apply_migration(pqxx::connection& conn, const std::string& filepath) {
     std::ifstream file(filepath);

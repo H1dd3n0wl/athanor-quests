@@ -18,8 +18,10 @@ public:
 
     int getRowIdx(const std::string& column_name, const std::string& data);
     int getId(int row_idx);
+    int getOrCreateIdByName(int row_idx, const std::string& name);
     int getLastId();
     int rowCount() const;
+    bool hasRow(const std::vector<std::string>& row);
     std::vector<std::string> getRow(int row_idx);
     void appendRow(const std::vector<std::string>& row);
 
