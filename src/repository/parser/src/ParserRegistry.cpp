@@ -1,0 +1,94 @@
+#include "ParserRegistry.hpp"
+
+#include "handlers/AthanorArtifactParser.hpp"
+#include "handlers/AthanorCreatureParser.hpp"
+#include "handlers/AthanorFractionParser.hpp"
+#include "handlers/AthanorHorseParser.hpp"
+
+ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
+    // load_athanor_artifacts_parser();
+    // load_athanor_creatures_parser();
+    // load_athanor_fractions_parser();
+    // load_athanor_horses_parser();
+    // load_athanor_items_parser();
+    // load_athanor_potions_parser();
+    // load_athanor_skills_parser();
+    // load_athanor_spells_parser();
+    // load_pseudonor_artifacts_parser();
+    // load_pseudonor_fractions_parser();
+    // load_pseudonor_horses_parser();
+    // load_pseudonor_items_parser();
+    // load_pseudonor_skills_parser();
+    // load_pseudonor_spells_parser();
+    // load_pseudonor_stones_parser();
+}
+
+void ParserRegistry::load_athanor_artifacts_parser() {
+    auto athanor_artifacts_table = loader_.get_table("athanor_artifacts");
+    auto result_artifact_table = loader_.get_table("artifact");
+    auto artifact_slot_table = loader_.get_table("artifact_slot");
+    auto rarity_table = loader_.get_table("rarity");
+
+    parsers_.insert(std::make_unique<AthanorArtifactParser>(
+        athanor_artifacts_table, result_artifact_table, artifact_slot_table,
+        rarity_table));
+}
+
+void ParserRegistry::load_athanor_creatures_parser() {
+    auto athanor_creatures_table = loader_.get_table("athanor_creatures");
+    auto result_creature_table = loader_.get_table("creature");
+    auto fraction_table = loader_.get_table("fraction");
+    auto creature_habitation_table = loader_.get_table("creature_habitation");
+
+    parsers_.insert(std::make_unique<AthanorCreatureParser>(
+        athanor_creatures_table, result_creature_table, fraction_table,
+        creature_habitation_table));
+}
+
+void ParserRegistry::load_athanor_fractions_parser() {
+    auto athanor_fractions_table = loader_.get_table("athanor_fractions");
+    auto fraction_table = loader_.get_table("fraction");
+
+    parsers_.insert(std::make_unique<AthanorFractionParser>(
+        athanor_fractions_table, fraction_table));
+}
+
+void ParserRegistry::load_athanor_horses_parser() {
+    auto athanor_horses_table = loader_.get_table("athanor_horses");
+    auto result_horse_table = loader_.get_table("horse");
+    auto rarity_table = loader_.get_table("rarity");
+    auto horse_element_table = loader_.get_table("horse_element");
+    auto element_table = loader_.get_table("element");
+
+    parsers_.insert(std::make_unique<AthanorHorseParser>(
+        athanor_horses_table, result_horse_table, rarity_table,
+        horse_element_table, element_table));
+}
+
+void ParserRegistry::load_athanor_items_parser() {}
+
+void ParserRegistry::load_athanor_potions_parser() {}
+
+void ParserRegistry::load_athanor_skills_parser() {}
+
+void ParserRegistry::load_athanor_spells_parser() {}
+
+void ParserRegistry::load_pseudonor_artifacts_parser() {}
+
+void ParserRegistry::load_pseudonor_fractions_parser() {}
+
+void ParserRegistry::load_pseudonor_horses_parser() {}
+
+void ParserRegistry::load_pseudonor_items_parser() {}
+
+void ParserRegistry::load_pseudonor_skills_parser() {}
+
+void ParserRegistry::load_pseudonor_spells_parser() {}
+
+void ParserRegistry::load_pseudonor_stones_parser() {}
+
+void ParserRegistry::parse_all() {
+    for (auto& parser : parsers_) {
+        parser->parse();
+    }
+}

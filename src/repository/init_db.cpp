@@ -1,3 +1,5 @@
+#include "ParserRegistry.hpp"
+
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -6,6 +8,11 @@
 #include <sstream>
 
 namespace fs = std::filesystem;
+
+void prepare_data() {
+    ParserRegistry registry;
+    registry.parse_all();
+}
 
 void apply_migration(pqxx::connection& conn, const std::string& filepath) {
     std::ifstream file(filepath);
