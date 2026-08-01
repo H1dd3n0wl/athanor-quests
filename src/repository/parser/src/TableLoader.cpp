@@ -39,8 +39,8 @@ void TableLoader::load_tables() {
     table_pointers_["artifact_group"] = instance_.getTable("artifact_group");
     table_pointers_["fraction"] = instance_.getTable("fraction");
     table_pointers_["creature"] = instance_.getTable("creature");
-    table_pointers_["creature_habitations"] =
-        instance_.getTable("creature_habitations");
+    table_pointers_["creature_habitation"] =
+        instance_.getTable("creature_habitation");
     table_pointers_["horse"] = instance_.getTable("horse");
     table_pointers_["horse_element"] = instance_.getTable("horse_element");
     table_pointers_["artifact"] = instance_.getTable("artifact");

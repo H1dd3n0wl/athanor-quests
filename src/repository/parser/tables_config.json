@@ -111,7 +111,7 @@
                 "description"
             ]
         },
-        "creature_habitations": {
+        "creature_habitation": {
             "path": "../../database/prepared_data/",
             "delimiter": ",",
             "columns": [
