@@ -23,7 +23,8 @@ int CsvTable::getRowIdx(const std::string& column_name,
 
 int CsvTable::getId(int row_idx) { return doc_.GetCell<int>("id", row_idx); }
 
-int CsvTable::getOrCreateIdByName(int row_idx, const std::string& name) {
+int CsvTable::getOrCreateIdByName(const std::string& name) {
+    int row_idx = getRowIdx("name", name);
     if (row_idx == -1) {
         std::vector<std::string> create_row;
         int id = last_used_id + 1;
