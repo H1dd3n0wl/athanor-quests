@@ -15,4 +15,6 @@ std::vector<std::string> split(const std::string& str, std::string delim);
 
 std::string extract_number(const std::string& str);
 
+std::string to_lower(std::string str);
+
 }

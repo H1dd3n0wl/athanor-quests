@@ -32,3 +32,10 @@ std::string utils::extract_number(const std::string& str) {
 
     return res;
 }
+
+std::string utils::to_lower(std::string str) {
+    std::string res = str;
+    std::transform(str.begin(), str.end(), res.begin(),
+                   [](unsigned char c) { return std::tolower(c); });
+    return res;
+}
