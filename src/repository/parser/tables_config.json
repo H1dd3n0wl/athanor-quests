@@ -1,0 +1,447 @@
+{
+    "tables_configs": {
+        "world": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "name"
+            ]
+        },
+        "rarity": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "name"
+            ]
+        },
+        "element": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "name"
+            ]
+        },
+        "artifact_slot": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "name"
+            ]
+        },
+        "equipment_slot": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "name"
+            ]
+        },
+        "equipment_type": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "name"
+            ]
+        },
+        "character_class": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "name"
+            ]
+        },
+        "skill_type": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "name"
+            ]
+        },
+        "spell_type": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "name"
+            ]
+        },
+        "artifact_group": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "name"
+            ]
+        },
+        "fraction": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "world_id",
+                "name",
+                "race",
+                "money",
+                "power",
+                "magic",
+                "tech",
+                "friendship",
+                "resources",
+                "place",
+                "capital",
+                "description"
+            ]
+        },
+        "creature": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "world_id",
+                "name",
+                "level",
+                "drop_text",
+                "description"
+            ]
+        },
+        "creature_habitation": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "creature_id",
+                "fraction_id"
+            ]
+        },
+        "horse": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "world_id",
+                "name",
+                "cost",
+                "cost_status",
+                "rarity_id",
+                "description"
+            ]
+        },
+        "horse_element": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "horse_id",
+                "element_id"
+            ]
+        },
+        "artifact": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "source_world_id",
+                "name",
+                "slot_id",
+                "rarity_id",
+                "group_id",
+                "description"
+            ]
+        },
+        "world_artifact": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "world_id",
+                "artifact_id"
+            ]
+        },
+        "item_template": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "world_id",
+                "name",
+                "cost",
+                "rarity_id",
+                "equipment_type_id",
+                "description"
+            ]
+        },
+        "item_element": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "item_id",
+                "element_id"
+            ]
+        },
+        "item_fraction": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "item_id",
+                "fraction_id"
+            ]
+        },
+        "stone": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "name",
+                "rarity_id",
+                "description"
+            ]
+        },
+        "item_stone": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "item_id",
+                "stone_id"
+            ]
+        },
+        "gem": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "name",
+                "rarity_id",
+                "description"
+            ]
+        },
+        "spell": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "world_id",
+                "name",
+                "spell_type_id",
+                "level",
+                "description"
+            ]
+        },
+        "spell_element": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "spell_id",
+                "element_id"
+            ]
+        },
+        "skill": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "world_id",
+                "name",
+                "class_id",
+                "type_id",
+                "cost",
+                "description"
+            ]
+        },
+        "skill_requirement": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "skill_id",
+                "required_skill_id"
+            ]
+        },
+        "custom_skill_requirement": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "skill_id",
+                "requirement"
+            ]
+        },
+        "athanor_artifacts": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "slot",
+                "rarity",
+                "description"
+            ]
+        },
+        "athanor_creatures": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "level",
+                "drop",
+                "country",
+                "description"
+            ]
+        },
+        "athanor_fractions": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "race",
+                "money",
+                "power",
+                "magic",
+                "tech",
+                "friendship",
+                "resources",
+                "place",
+                "capital",
+                "description"
+            ]
+        },
+        "athanor_horses": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "cost",
+                "element",
+                "rarity",
+                "description"
+            ]
+        },
+        "athanor_items": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "cost",
+                "element",
+                "country",
+                "rarity",
+                "description"
+            ]
+        },
+        "athanor_potions": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "recipy",
+                "description"
+            ]
+        },
+        "athanor_skills": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "class",
+                "type",
+                "requirement",
+                "description"
+            ]
+        },
+        "athanor_spells": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "element",
+                "type",
+                "level",
+                "description"
+            ]
+        },
+        "pseudonor_artifacts": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "slot",
+                "group",
+                "description"
+            ]
+        },
+        "pseudonor_fractions": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "race",
+                "money",
+                "power",
+                "magic",
+                "tech",
+                "friendship",
+                "resources",
+                "place",
+                "capital",
+                "description"
+            ]
+        },
+        "pseudonor_horses": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "cost",
+                "element",
+                "rarity",
+                "description"
+            ]
+        },
+        "pseudonor_items": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "cost",
+                "element",
+                "stone",
+                "country",
+                "rarity",
+                "description"
+            ]
+        },
+        "pseudonor_skills": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "class",
+                "type",
+                "cost",
+                "requirement",
+                "description"
+            ]
+        },
+        "pseudonor_spells": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "element",
+                "type",
+                "level",
+                "description"
+            ]
+        },
+        "pseudonor_stones": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "name",
+                "rarity",
+                "description"
+            ]
+        }
+    }
+}

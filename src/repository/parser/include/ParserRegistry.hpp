@@ -1,0 +1,36 @@
+#pragma once
+
+#include "CsvParser.hpp"
+#include "TableLoader.hpp"
+#include <memory>
+#include <unordered_set>
+
+class ParserRegistry {
+public:
+    ParserRegistry();
+
+    void parse_all();
+
+private:
+    void load_athanor_artifacts_parser();
+    void load_athanor_creatures_parser();
+    void load_athanor_fractions_parser();
+    void load_athanor_horses_parser();
+    void load_athanor_items_parser();
+    void load_athanor_potions_parser();
+    void load_athanor_skills_parser();
+    void load_athanor_spells_parser();
+    void load_pseudonor_artifacts_parser();
+    void load_pseudonor_fractions_parser();
+    void load_pseudonor_horses_parser();
+    void load_pseudonor_items_parser();
+    void load_pseudonor_skills_parser();
+    void load_pseudonor_spells_parser();
+    void load_pseudonor_stones_parser();
+
+    const std::string json_for_loader_ =
+        "../../src/repository/parser/tables_config.json";
+    std::unordered_set<std::unique_ptr<CsvParser>> parsers_;
+
+    TableLoader loader_;
+};
