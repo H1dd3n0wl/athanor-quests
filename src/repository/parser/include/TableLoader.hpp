@@ -1,3 +1,5 @@
+#pragma once
+
 #include "TableContainer.hpp"
 #include "nlohmann/json.hpp"
 

@@ -1,3 +1,5 @@
+#pragma once
+
 #include "CsvParser.hpp"
 #include "CsvTable.hpp"
 
