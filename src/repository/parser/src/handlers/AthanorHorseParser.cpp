@@ -42,15 +42,14 @@ void AthanorHorseParser::parseRow(const std::vector<std::string>& row) {
 
     auto elements = utils::split(row[ELEMENTS], "/");
     for (const auto& element : elements) {
-        int element_idx = elementsTable_->getRowIdx("name", element);
         int element_id =
-            elementsTable_->getOrCreateIdByName(element_idx, element);
+            elementsTable_->getOrCreateIdByName(element);
         horseToElementTable_->appendRow(
             {std::to_string(cur_id), std::to_string(element_id)});
     }
 
     int rarity_idx = rarityTable_->getRowIdx("name", rarity_name);
-    int rarity_id = rarityTable_->getOrCreateIdByName(rarity_idx, rarity_name);
+    int rarity_id = rarityTable_->getOrCreateIdByName(rarity_name);
 
     std::vector<std::string> result_row = {std::to_string(cur_id),
                                            ATHANOR_WORLD_ID,
