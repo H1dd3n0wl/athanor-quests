@@ -4,6 +4,7 @@ TableLoader::TableLoader(const std::string& json_filename)
     : json_filename_(json_filename) {
     load_json();
     init_table_container();
+    load_tables();
 }
 
 std::shared_ptr<CsvTable>
@@ -11,7 +12,7 @@ TableLoader::get_table(const std::string& table_name) {
     if (table_pointers_.contains(table_name)) {
         return table_pointers_[table_name];
     } else {
-        throw std::runtime_error("illegal table name");
+        throw std::runtime_error("illegal table name: " + table_name);
         return nullptr;
     }
 }
