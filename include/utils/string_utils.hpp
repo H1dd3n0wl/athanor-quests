@@ -30,4 +30,12 @@ std::vector<std::string> split(const std::string& str, std::string delim) {
     return words;
 }
 
+std::string extract_number(const std::string& str) {
+    std::string res;
+    std::copy_if(str.begin(), str.end(), std::back_inserter(res),
+                 [](char c) { return std::isdigit(c); });
+
+    return res;
+}
+
 }

@@ -33,17 +33,13 @@ void AthanorHorseParser::parseRow(const std::vector<std::string>& row) {
     std::string cost = row[COST];
     std::string rarity_name = row[RARITY];
     std::string desc = row[DESC];
-    std::string cost_number;
-
-    std::copy_if(cost.begin(), cost.end(), std::back_inserter(cost_number),
-                 [](char c) { return std::isdigit(c); });
+    std::string cost_number = utils::extract_number(cost);
 
     std::string cost_status = cost_number.empty() ? cost : COST_STATUS_NORMAL;
 
     auto elements = utils::split(row[ELEMENTS], "/");
     for (const auto& element : elements) {
-        int element_id =
-            elementsTable_->getOrCreateIdByName(element);
+        int element_id = elementsTable_->getOrCreateIdByName(element);
         horseToElementTable_->appendRow(
             {std::to_string(cur_id), std::to_string(element_id)});
     }
