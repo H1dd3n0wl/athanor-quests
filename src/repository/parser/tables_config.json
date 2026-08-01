@@ -169,6 +169,7 @@
                 "world_id",
                 "name",
                 "cost",
+                "cost_status",
                 "rarity_id",
                 "equipment_type_id",
                 "description"

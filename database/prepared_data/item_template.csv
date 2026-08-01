@@ -1,1 +1,1 @@
-id,world_id,name,cost,rarity_id,equipment_type_id,description
+id,world_id,name,cost,cost_status,rarity_id,equipment_type_id,description
