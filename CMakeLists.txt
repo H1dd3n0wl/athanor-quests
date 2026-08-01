@@ -10,6 +10,10 @@ option(BUILD_TESTS "Build unit tests" OFF)
 include(cmake/Options.cmake)
 include(cmake/FindDependencies.cmake)
 
+add_library(utils STATIC include/utils/string_utils.hpp 
+                         include/utils/string_utils.cpp)
+
+target_include_directories(utils PUBLIC include)
 
 add_subdirectory(src)
 if(BUILD_TESTS)
