@@ -31,8 +31,6 @@ void TableLoader::load_tables() {
     table_pointers_["rarity"] = instance_.getTable("rarity");
     table_pointers_["element"] = instance_.getTable("element");
     table_pointers_["artifact_slot"] = instance_.getTable("artifact_slot");
-    table_pointers_["equipment_slot"] = instance_.getTable("equipment_slot");
-    table_pointers_["equipment_type"] = instance_.getTable("equipment_type");
     table_pointers_["character_class"] = instance_.getTable("character_class");
     table_pointers_["skill_type"] = instance_.getTable("skill_type");
     table_pointers_["spell_type"] = instance_.getTable("spell_type");

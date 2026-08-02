@@ -32,22 +32,6 @@
                 "name"
             ]
         },
-        "equipment_slot": {
-            "path": "../../database/prepared_data/",
-            "delimiter": ",",
-            "columns": [
-                "id",
-                "name"
-            ]
-        },
-        "equipment_type": {
-            "path": "../../database/prepared_data/",
-            "delimiter": ",",
-            "columns": [
-                "id",
-                "name"
-            ]
-        },
         "character_class": {
             "path": "../../database/prepared_data/",
             "delimiter": ",",
@@ -171,7 +155,6 @@
                 "cost",
                 "cost_status",
                 "rarity_id",
-                "equipment_type_id",
                 "description"
             ]
         },
