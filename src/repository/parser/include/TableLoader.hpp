@@ -1,7 +1,14 @@
 #pragma once
 
-#include "TableContainer.hpp"
+#include "CsvTable.hpp"
 #include "nlohmann/json.hpp"
+
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 class TableLoader {
 public:
@@ -17,7 +24,8 @@ private:
 
     nlohmann::json tables_cfg_;
     std::string json_filename_;
-    std::unordered_map<std::string, std::shared_ptr<CsvTable>> table_pointers_;
-
-    TableContainer instance_;
+    std::unordered_map<std::string, std::function<std::shared_ptr<CsvTable>()>>
+        builders_;
+    std::unordered_map<std::string, std::shared_ptr<CsvTable>> cache_;
+    std::mutex mtx_;
 };
