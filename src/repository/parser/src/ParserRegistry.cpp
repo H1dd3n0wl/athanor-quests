@@ -5,14 +5,15 @@
 #include "handlers/AthanorFractionParser.hpp"
 #include "handlers/AthanorHorseParser.hpp"
 #include "handlers/AthanorItemParser.hpp"
+#include "handlers/AthanorPotionParser.hpp"
 
 ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
     // load_athanor_artifacts_parser();
     // load_athanor_creatures_parser();
     // load_athanor_fractions_parser();
     // load_athanor_horses_parser();
-    load_athanor_items_parser();
-    // load_athanor_potions_parser();
+    // load_athanor_items_parser();
+    load_athanor_potions_parser();
     // load_athanor_skills_parser();
     // load_athanor_spells_parser();
     // load_pseudonor_artifacts_parser();
@@ -80,7 +81,13 @@ void ParserRegistry::load_athanor_items_parser() {
         fraction_table, item_element_table, item_fraction_table));
 }
 
-void ParserRegistry::load_athanor_potions_parser() {}
+void ParserRegistry::load_athanor_potions_parser() {
+    auto athanor_potion_table = loader_.get_table("athanor_potions");
+    auto result_potion_table = loader_.get_table("potion");
+
+    parsers_.insert(std::make_unique<AthanorPotionParser>(athanor_potion_table,
+                                                          result_potion_table));
+}
 
 void ParserRegistry::load_athanor_skills_parser() {}
 

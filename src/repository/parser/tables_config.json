@@ -192,6 +192,18 @@
                 "stone_id"
             ]
         },
+        "potion": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "world_id",
+                "name",
+                "count",
+                "recipy",
+                "description"
+            ]
+        },
         "gem": {
             "path": "../../database/prepared_data/",
             "delimiter": ",",
