@@ -7,6 +7,7 @@
 #include "handlers/AthanorItemParser.hpp"
 #include "handlers/AthanorPotionParser.hpp"
 #include "handlers/AthanorSkillParser.hpp"
+#include "handlers/AthanorSpellParser.hpp"
 
 ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
     // load_athanor_artifacts_parser();
@@ -15,8 +16,8 @@ ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
     // load_athanor_horses_parser();
     // load_athanor_items_parser();
     // load_athanor_potions_parser();
-    load_athanor_skills_parser();
-    // load_athanor_spells_parser();
+    // load_athanor_skills_parser();
+    load_athanor_spells_parser();
     // load_pseudonor_artifacts_parser();
     // load_pseudonor_fractions_parser();
     // load_pseudonor_horses_parser();
@@ -104,7 +105,17 @@ void ParserRegistry::load_athanor_skills_parser() {
         skill_requirement_table, custom_skill_requirement_table));
 }
 
-void ParserRegistry::load_athanor_spells_parser() {}
+void ParserRegistry::load_athanor_spells_parser() {
+    auto athanor_spells_table = loader_.get_table("athanor_spells");
+    auto result_spell_table = loader_.get_table("spell");
+    auto type_table = loader_.get_table("spell_type");
+    auto element_table = loader_.get_table("element");
+    auto spell_element_table = loader_.get_table("spell_element");
+
+    parsers_.insert(std::make_unique<AthanorSpellParser>(
+        athanor_spells_table, result_spell_table, type_table, element_table,
+        spell_element_table));
+}
 
 void ParserRegistry::load_pseudonor_artifacts_parser() {}
 
