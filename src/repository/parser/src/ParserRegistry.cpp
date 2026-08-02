@@ -4,13 +4,14 @@
 #include "handlers/AthanorCreatureParser.hpp"
 #include "handlers/AthanorFractionParser.hpp"
 #include "handlers/AthanorHorseParser.hpp"
+#include "handlers/AthanorItemParser.hpp"
 
 ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
     // load_athanor_artifacts_parser();
     // load_athanor_creatures_parser();
     // load_athanor_fractions_parser();
     // load_athanor_horses_parser();
-    // load_athanor_items_parser();
+    load_athanor_items_parser();
     // load_athanor_potions_parser();
     // load_athanor_skills_parser();
     // load_athanor_spells_parser();
@@ -65,7 +66,19 @@ void ParserRegistry::load_athanor_horses_parser() {
         horse_element_table, element_table));
 }
 
-void ParserRegistry::load_athanor_items_parser() {}
+void ParserRegistry::load_athanor_items_parser() {
+    auto athanor_items_table = loader_.get_table("athanor_items");
+    auto result_item_table = loader_.get_table("item_template");
+    auto element_table = loader_.get_table("element");
+    auto rarity_table = loader_.get_table("rarity");
+    auto fraction_table = loader_.get_table("fraction");
+    auto item_element_table = loader_.get_table("item_element");
+    auto item_fraction_table = loader_.get_table("item_fraction");
+
+    parsers_.insert(std::make_unique<AthanorItemParser>(
+        athanor_items_table, result_item_table, element_table, rarity_table,
+        fraction_table, item_element_table, item_fraction_table));
+}
 
 void ParserRegistry::load_athanor_potions_parser() {}
 
