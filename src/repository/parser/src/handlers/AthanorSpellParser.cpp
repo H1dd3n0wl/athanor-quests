@@ -29,7 +29,7 @@ void AthanorSpellParser::parseRow(const std::vector<std::string>& row) {
     auto elements = utils::split(row[ELEMENTS], ELEMENT_DELIMITER);
     for (auto& element : elements) {
         utils::trim(element);
-        if (element.empty()) {
+        if (element.empty() || element == "Нет") {
             continue;
         }
         int element_id = elementTable_->getOrCreateIdByName(element);

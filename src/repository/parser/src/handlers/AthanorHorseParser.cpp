@@ -14,13 +14,6 @@ AthanorHorseParser::AthanorHorseParser(
       horseToElementTable_(std::move(horseToElementTable)),
       elementsTable_(std::move(elementsTable)) {}
 
-//               init
-// row[0] row[1] row[2]  row[3] row[4]
-// name   cost   element rarity description
-//               result
-// id world_id name cost cost_status rarity_id description
-// Athanor is world_id == 1
-
 enum RowFields { NAME = 0, COST = 1, ELEMENTS = 2, RARITY = 3, DESC = 4 };
 
 const std::string ATHANOR_WORLD_ID = "1";
@@ -39,6 +32,9 @@ void AthanorHorseParser::parseRow(const std::vector<std::string>& row) {
 
     auto elements = utils::split(row[ELEMENTS], "/");
     for (const auto& element : elements) {
+        if (element == "Нет") {
+            continue;
+        }
         int element_id = elementsTable_->getOrCreateIdByName(element);
         horseToElementTable_->appendRow(
             {std::to_string(cur_id), std::to_string(element_id)});

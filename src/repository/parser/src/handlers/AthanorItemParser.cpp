@@ -45,7 +45,9 @@ void AthanorItemParser::parseRow(const std::vector<std::string>& row) {
 
     auto elements = utils::split(row[ELEMENT], "/");
     for (const auto& element : elements) {
-        if (element == "Любая") {
+        if (element == "Нет") {
+            continue;
+        } else if (element == "Любая") {
             for (int id = 1; id <= elementsTable_->getLastId(); ++id) {
                 itemToElementTable_->appendRow(
                     {std::to_string(cur_id), std::to_string(id)});
