@@ -10,6 +10,7 @@
 #include "handlers/AthanorSpellParser.hpp"
 #include "handlers/PseudonorArtifactParser.hpp"
 #include "handlers/PseudonorFractionParser.hpp"
+#include "handlers/PseudonorHorseParser.hpp"
 
 ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
     // Фракции парсятся первыми: парсеры существ и предметов ссылаются
@@ -142,7 +143,17 @@ void ParserRegistry::load_pseudonor_fractions_parser() {
         pseudonor_fractions_table, fraction_table));
 }
 
-void ParserRegistry::load_pseudonor_horses_parser() {}
+void ParserRegistry::load_pseudonor_horses_parser() {
+    auto pseudonor_horses_table = loader_.get_table("pseudonor_horses");
+    auto result_horse_table = loader_.get_table("horse");
+    auto rarity_table = loader_.get_table("rarity");
+    auto horse_element_table = loader_.get_table("horse_element");
+    auto element_table = loader_.get_table("element");
+
+    parsers_.push_back(std::make_unique<PseudonorHorseParser>(
+        pseudonor_horses_table, result_horse_table, rarity_table,
+        horse_element_table, element_table));
+}
 
 void ParserRegistry::load_pseudonor_items_parser() {}
 
