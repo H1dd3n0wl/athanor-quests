@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 class TableLoader {
@@ -27,5 +28,6 @@ private:
     std::unordered_map<std::string, std::function<std::shared_ptr<CsvTable>()>>
         builders_;
     std::unordered_map<std::string, std::shared_ptr<CsvTable>> cache_;
+    std::unordered_set<std::string> generated_tables_;
     std::mutex mtx_;
 };

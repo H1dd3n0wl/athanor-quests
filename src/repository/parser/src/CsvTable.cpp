@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <fstream>
+#include <stdexcept>
+#include <unordered_map>
 
 CsvTable::CsvTable(const tableConfig& cfg)
     : last_used_id(0), file_(cfg.filepath + cfg.table_name + ".csv"),
@@ -92,6 +94,24 @@ void CsvTable::appendRow(const std::vector<std::string>& row) {
     doc_.Save(file_);
 }
 
+void CsvTable::clear() {
+    last_used_id = 0;
+    std::ofstream file(file_);
+    if (!file.is_open()) {
+        throw std::runtime_error("Cannot open file for clearing: " + file_);
+    }
+    for (size_t i = 0; i < columns_.size(); ++i) {
+        file << columns_[i];
+        if (i != columns_.size() - 1) {
+            file << delim_;
+        }
+    }
+    file << "\n";
+    file.close();
+    doc_.Load(file_, rapidcsv::LabelParams(),
+              rapidcsv::SeparatorParams(delim_));
+}
+
 void CsvTable::init_last_used_id_() {
     if (doc_.GetRowCount() == 0) {
         return;
@@ -116,9 +136,12 @@ void CsvTable::create_empty_table_() {
     }
     for (size_t i = 0; i < columns_.size(); ++i) {
         file << columns_[i];
-        if (i != columns_.size() - 1) file << ",";
+        if (i != columns_.size() - 1) {
+            file << delim_;
+        }
     }
     file << "\n";
     file.close();
-    doc_.Load(file_);
+    doc_.Load(file_, rapidcsv::LabelParams(),
+              rapidcsv::SeparatorParams(delim_));
 }

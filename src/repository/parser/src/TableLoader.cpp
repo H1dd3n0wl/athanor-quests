@@ -35,12 +35,18 @@ void TableLoader::init_table_container() {
         builders_[cfg.table_name] = [cfg]() {
             return std::make_shared<CsvTable>(cfg);
         };
+        if (cfg.generated) {
+            generated_tables_.insert(cfg.table_name);
+        }
     }
 }
 
 void TableLoader::load_tables() {
     for (const auto& [name, _] : builders_) {
-        get_table(name);
+        auto table = get_table(name);
+        if (generated_tables_.contains(name)) {
+            table->clear();
+        }
     }
 }
 
@@ -55,6 +61,7 @@ std::vector<tableConfig> TableLoader::parse_table_config() {
         tc.filepath = cfg.value("path", "");
         std::string delim = cfg.value("delimiter", ",");
         tc.delimiter = delim.empty() ? ',' : delim[0];
+        tc.generated = cfg.value("generated", false);
 
         if (cfg.contains("columns") && cfg["columns"].is_array()) {
             tc.columns = cfg["columns"].get<std::vector<std::string>>();

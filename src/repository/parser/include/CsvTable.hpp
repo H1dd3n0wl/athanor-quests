@@ -9,6 +9,7 @@ struct tableConfig {
     std::string filepath;
     char delimiter;
     std::vector<std::string> columns;
+    bool generated = false;
 };
 
 class CsvTable {
@@ -24,6 +25,7 @@ public:
     bool hasRow(const std::vector<std::string>& row);
     std::vector<std::string> getRow(int row_idx);
     void appendRow(const std::vector<std::string>& row);
+    void clear();
 
     ~CsvTable() = default;
 
