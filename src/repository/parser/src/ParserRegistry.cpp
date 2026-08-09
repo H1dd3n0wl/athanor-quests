@@ -8,6 +8,7 @@
 #include "handlers/AthanorPotionParser.hpp"
 #include "handlers/AthanorSkillParser.hpp"
 #include "handlers/AthanorSpellParser.hpp"
+#include "handlers/PseudonorArtifactParser.hpp"
 
 ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
     // load_athanor_artifacts_parser();
@@ -17,8 +18,8 @@ ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
     // load_athanor_items_parser();
     // load_athanor_potions_parser();
     // load_athanor_skills_parser();
-    load_athanor_spells_parser();
-    // load_pseudonor_artifacts_parser();
+    // load_athanor_spells_parser();
+    load_pseudonor_artifacts_parser();
     // load_pseudonor_fractions_parser();
     // load_pseudonor_horses_parser();
     // load_pseudonor_items_parser();
@@ -117,7 +118,16 @@ void ParserRegistry::load_athanor_spells_parser() {
         spell_element_table));
 }
 
-void ParserRegistry::load_pseudonor_artifacts_parser() {}
+void ParserRegistry::load_pseudonor_artifacts_parser() {
+    auto pseudonor_artifacts_table = loader_.get_table("pseudonor_artifacts");
+    auto result_artifact_table = loader_.get_table("artifact");
+    auto artifact_slot_table = loader_.get_table("artifact_slot");
+    auto artifact_group_table = loader_.get_table("artifact_group");
+
+    parsers_.insert(std::make_unique<PseudonorArtifactParser>(
+        pseudonor_artifacts_table, result_artifact_table, artifact_slot_table,
+        artifact_group_table));
+}
 
 void ParserRegistry::load_pseudonor_fractions_parser() {}
 

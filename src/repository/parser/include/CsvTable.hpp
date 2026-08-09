@@ -28,11 +28,12 @@ public:
     ~CsvTable() = default;
 
 private:
-    int last_used_id;
+    int last_used_id = 0;
     std::string file_;
     char delim_;
     std::vector<std::string> columns_;
     rapidcsv::Document doc_;
 
     void create_empty_table_();
+    void init_last_used_id_();
 };

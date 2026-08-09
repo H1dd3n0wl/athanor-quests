@@ -1,11 +1,15 @@
 #include "CsvTable.hpp"
 
+#include <algorithm>
+#include <fstream>
+
 CsvTable::CsvTable(const tableConfig& cfg)
     : last_used_id(0), file_(cfg.filepath + cfg.table_name + ".csv"),
       delim_(cfg.delimiter), columns_(cfg.columns) {
     if (std::ifstream(file_).good()) {
         doc_.Load(file_, rapidcsv::LabelParams(),
                   rapidcsv::SeparatorParams(delim_));
+        init_last_used_id_();
     } else {
         create_empty_table_();
     }
@@ -80,12 +84,29 @@ std::vector<std::string> CsvTable::getRow(int row_idx) {
 }
 
 void CsvTable::appendRow(const std::vector<std::string>& row) {
-    last_used_id++;
     if (hasRow(row)) {
         return;
     }
+    last_used_id++;
     doc_.InsertRow<std::string>(doc_.GetRowCount(), row);
     doc_.Save(file_);
+}
+
+void CsvTable::init_last_used_id_() {
+    if (doc_.GetRowCount() == 0) {
+        return;
+    }
+
+    auto column_names = doc_.GetColumnNames();
+    if (std::find(column_names.begin(), column_names.end(), "id") ==
+        column_names.end()) {
+        return;
+    }
+
+    auto ids = doc_.GetColumn<int>("id");
+    if (!ids.empty()) {
+        last_used_id = *std::max_element(ids.begin(), ids.end());
+    }
 }
 
 void CsvTable::create_empty_table_() {
