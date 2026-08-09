@@ -9,6 +9,7 @@
 #include "handlers/AthanorSkillParser.hpp"
 #include "handlers/AthanorSpellParser.hpp"
 #include "handlers/PseudonorArtifactParser.hpp"
+#include "handlers/PseudonorFractionParser.hpp"
 
 ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
     // load_athanor_artifacts_parser();
@@ -19,8 +20,8 @@ ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
     // load_athanor_potions_parser();
     // load_athanor_skills_parser();
     // load_athanor_spells_parser();
-    load_pseudonor_artifacts_parser();
-    // load_pseudonor_fractions_parser();
+    // load_pseudonor_artifacts_parser();
+    load_pseudonor_fractions_parser();
     // load_pseudonor_horses_parser();
     // load_pseudonor_items_parser();
     // load_pseudonor_skills_parser();
@@ -129,7 +130,13 @@ void ParserRegistry::load_pseudonor_artifacts_parser() {
         artifact_group_table));
 }
 
-void ParserRegistry::load_pseudonor_fractions_parser() {}
+void ParserRegistry::load_pseudonor_fractions_parser() {
+    auto pseudonor_fractions_table = loader_.get_table("pseudonor_fractions");
+    auto fraction_table = loader_.get_table("fraction");
+
+    parsers_.insert(std::make_unique<PseudonorFractionParser>(
+        pseudonor_fractions_table, fraction_table));
+}
 
 void ParserRegistry::load_pseudonor_horses_parser() {}
 
