@@ -1,5 +1,6 @@
 #include "handlers/AthanorItemParser.hpp"
 #include "utils/string_utils.hpp"
+#include <regex>
 
 AthanorItemParser::AthanorItemParser(
     std::shared_ptr<CsvTable> athanorItemTable,
@@ -33,7 +34,9 @@ void AthanorItemParser::parseRow(const std::vector<std::string>& row) {
     int cur_id = resultTable_->getLastId() + 1;
 
     std::string name = row[NAME];
-    if (name.starts_with("Броня")) {
+
+    static const std::regex pattern(R"(^\d+-\d+-\d+-\d+$)");
+    if (std::regex_match(row[COST], pattern)) {
         parseArmor(row);
         return;
     }
@@ -80,30 +83,27 @@ void AthanorItemParser::parseArmor(const std::vector<std::string>& row) {
     std::vector<std::string> legs_row_copy = row;
     std::vector<std::string> boots_row_copy = row;
 
-    auto replace_lambda = [](std::string& str, const std::string& to) {
-        std::string from = "Броня";
-        size_t pos = str.find(from);
-        if (pos != std::string::npos) {
-            str.replace(pos, from.length(), to);
-        }
-    };
-
     std::string cost = row[COST];
     auto split_cost = utils::split(cost, "-");
 
-    replace_lambda(helmet_row_copy[NAME], "Шлем");
-    helmet_row_copy[COST] = split_cost[0];
+    std::string helmet_cost = split_cost.size() > 0 ? split_cost[0] : cost;
+    std::string chest_cost = split_cost.size() > 1 ? split_cost[1] : cost;
+    std::string legs_cost = split_cost.size() > 2 ? split_cost[2] : cost;
+    std::string boots_cost = split_cost.size() > 3 ? split_cost[3] : cost;
+
+    helmet_row_copy[NAME] += " (Шлем)";
+    helmet_row_copy[COST] = helmet_cost;
     parseRow(helmet_row_copy);
 
-    replace_lambda(chest_row_copy[NAME], "Нагрудник");
-    chest_row_copy[COST] = split_cost[1];
+    chest_row_copy[NAME] += " (Нагрудник)";
+    chest_row_copy[COST] = chest_cost;
     parseRow(chest_row_copy);
 
-    replace_lambda(legs_row_copy[NAME], "Поножи");
-    legs_row_copy[COST] = split_cost[2];
+    legs_row_copy[NAME] += " (Поножи)";
+    legs_row_copy[COST] = legs_cost;
     parseRow(legs_row_copy);
 
-    replace_lambda(boots_row_copy[NAME], "Ботинки");
-    boots_row_copy[COST] = split_cost[3];
+    boots_row_copy[NAME] += " (Ботинки)";
+    boots_row_copy[COST] = boots_cost;
     parseRow(boots_row_copy);
 }
