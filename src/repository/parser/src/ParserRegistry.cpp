@@ -13,6 +13,7 @@
 #include "handlers/PseudonorHorseParser.hpp"
 #include "handlers/PseudonorItemParser.hpp"
 #include "handlers/PseudonorSkillParser.hpp"
+#include "handlers/PseudonorSpellParser.hpp"
 #include "handlers/PseudonorStoneParser.hpp"
 
 ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
@@ -189,7 +190,17 @@ void ParserRegistry::load_pseudonor_skills_parser() {
         skill_requirement_table, custom_skill_requirement_table));
 }
 
-void ParserRegistry::load_pseudonor_spells_parser() {}
+void ParserRegistry::load_pseudonor_spells_parser() {
+    auto pseudonor_spells_table = loader_.get_table("pseudonor_spells");
+    auto result_spell_table = loader_.get_table("spell");
+    auto type_table = loader_.get_table("spell_type");
+    auto element_table = loader_.get_table("element");
+    auto spell_element_table = loader_.get_table("spell_element");
+
+    parsers_.push_back(std::make_unique<PseudonorSpellParser>(
+        pseudonor_spells_table, result_spell_table, type_table, element_table,
+        spell_element_table));
+}
 
 void ParserRegistry::load_pseudonor_stones_parser() {
     auto pseudonor_stones_table = loader_.get_table("pseudonor_stones");
