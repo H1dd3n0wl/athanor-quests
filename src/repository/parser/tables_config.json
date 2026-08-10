@@ -193,6 +193,7 @@
         "stone": {
             "path": "../../database/prepared_data/",
             "delimiter": ",",
+            "generated": true,
             "columns": [
                 "id",
                 "name",
@@ -205,7 +206,8 @@
             "delimiter": ",",
             "columns": [
                 "item_id",
-                "stone_id"
+                "stone_id",
+                "count_required"
             ]
         },
         "potion": {
