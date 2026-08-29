@@ -215,4 +215,6 @@ void ParserRegistry::parse_all() {
     for (auto& parser : parsers_) {
         parser->parse();
     }
+    // Все накопленные изменения записываются на диск один раз.
+    loader_.save_all();
 }

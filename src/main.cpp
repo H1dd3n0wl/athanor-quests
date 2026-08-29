@@ -1,6 +1,6 @@
 #include <iostream>
 #include <pqxx/pqxx>
-#include <repository/init_db.cpp>
+#include <repository/init_db.hpp>
 
 using namespace std;
 

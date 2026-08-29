@@ -29,6 +29,13 @@ TableLoader::get_table(const std::string& table_name) {
     return table;
 }
 
+void TableLoader::save_all() {
+    std::lock_guard<std::mutex> lock(mtx_);
+    for (const auto& [name, table] : cache_) {
+        table->save();
+    }
+}
+
 void TableLoader::init_table_container() {
     auto all_tables_configs = parse_table_config();
     for (const auto& cfg : all_tables_configs) {

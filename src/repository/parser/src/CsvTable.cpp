@@ -3,14 +3,23 @@
 #include <algorithm>
 #include <fstream>
 #include <stdexcept>
-#include <unordered_map>
+#include <unordered_set>
+
+namespace {
+
+// Разделитель значений id-колонок в составном ключе. Управляющий символ,
+// который практически не встречается в данных CSV.
+constexpr char ID_KEY_SEPARATOR = '\x1F';
+
+} // namespace
 
 CsvTable::CsvTable(const tableConfig& cfg)
-    : last_used_id(0), file_(cfg.filepath + cfg.table_name + ".csv"),
-      delim_(cfg.delimiter), columns_(cfg.columns) {
+    : file_(cfg.filepath + cfg.table_name + ".csv"), delim_(cfg.delimiter),
+      columns_(cfg.columns) {
     if (std::ifstream(file_).good()) {
         doc_.Load(file_, rapidcsv::LabelParams(),
                   rapidcsv::SeparatorParams(delim_));
+        build_index_();
         init_last_used_id_();
     } else {
         create_empty_table_();
@@ -18,22 +27,24 @@ CsvTable::CsvTable(const tableConfig& cfg)
 }
 
 int CsvTable::getRowIdx(const std::string& column_name,
-                        const std::string& data) {
-    auto column_values = doc_.GetColumn<std::string>(column_name);
-    auto it = std::find(column_values.begin(), column_values.end(), data);
-    if (it != column_values.end()) {
-        return std::distance(column_values.begin(), it);
+                        const std::string& data) const {
+    auto col_it = index_.find(column_name);
+    if (col_it == index_.end()) {
+        throw std::out_of_range("Column does not exist: " + column_name);
     }
-    return -1;
+    auto data_it = col_it->second.find(data);
+    return data_it == col_it->second.end() ? -1 : data_it->second;
 }
 
-int CsvTable::getId(int row_idx) { return doc_.GetCell<int>("id", row_idx); }
+int CsvTable::getId(int row_idx) const {
+    return doc_.GetCell<int>("id", row_idx);
+}
 
 int CsvTable::getOrCreateIdByName(const std::string& name) {
     int row_idx = getRowIdx("name", name);
     if (row_idx == -1) {
         std::vector<std::string> create_row;
-        int id = last_used_id + 1;
+        int id = last_used_id_ + 1;
         for (const auto& col : columns_) {
             if (col == "id") {
                 create_row.push_back(std::to_string(id));
@@ -50,52 +61,47 @@ int CsvTable::getOrCreateIdByName(const std::string& name) {
     return getId(row_idx);
 }
 
-int CsvTable::getLastId() { return last_used_id; }
+int CsvTable::getLastId() const { return last_used_id_; }
 
-int CsvTable::rowCount() const { return doc_.GetRowCount(); }
+int CsvTable::rowCount() const { return static_cast<int>(doc_.GetRowCount()); }
 
-bool CsvTable::hasRow(const std::vector<std::string>& row) {
-    std::unordered_map<std::string, std::string> column_value;
-    for (int i = 0; i < columns_.size(); ++i) {
-        if (columns_[i].find("id") != std::string::npos) {
-            column_value[columns_[i]] = row[i];
-        }
-    }
-    int mp_size = column_value.size();
-    std::unordered_map<int, int> check_mp;
-    for (auto [col, val] : column_value) {
-        auto column_values = doc_.GetColumn<std::string>(col);
-        auto it = column_values.begin();
-        while ((it = std::find(it, column_values.end(), val)) !=
-               column_values.end()) {
-            int index = std::distance(column_values.begin(), it);
-            check_mp[index]++;
-            ++it;
-        }
-    }
-    for (auto [_, v] : check_mp) {
-        if (v == mp_size) {
-            return true;
-        }
-    }
-    return false;
+bool CsvTable::hasRow(const std::vector<std::string>& row) const {
+    return id_keys_.contains(make_id_key_(row));
 }
 
-std::vector<std::string> CsvTable::getRow(int row_idx) {
+std::vector<std::string> CsvTable::getRow(int row_idx) const {
     return doc_.GetRow<std::string>(row_idx);
 }
 
-void CsvTable::appendRow(const std::vector<std::string>& row) {
+bool CsvTable::appendRow(const std::vector<std::string>& row) {
     if (hasRow(row)) {
+        return false;
+    }
+
+    const int row_idx = static_cast<int>(doc_.GetRowCount());
+    last_used_id_++;
+    doc_.InsertRow<std::string>(row_idx, row);
+
+    // Поддерживаем индекс колонок и множество id-ключей в актуальном виде.
+    for (size_t col = 0; col < columns_.size(); ++col) {
+        index_[columns_[col]].emplace(row[col], row_idx);
+    }
+    id_keys_.insert(make_id_key_(row));
+    dirty_ = true;
+    return true;
+}
+
+void CsvTable::save() {
+    if (!dirty_) {
         return;
     }
-    last_used_id++;
-    doc_.InsertRow<std::string>(doc_.GetRowCount(), row);
     doc_.Save(file_);
+    dirty_ = false;
 }
 
 void CsvTable::clear() {
-    last_used_id = 0;
+    last_used_id_ = 0;
+
     std::ofstream file(file_);
     if (!file.is_open()) {
         throw std::runtime_error("Cannot open file for clearing: " + file_);
@@ -108,8 +114,64 @@ void CsvTable::clear() {
     }
     file << "\n";
     file.close();
+
     doc_.Load(file_, rapidcsv::LabelParams(),
               rapidcsv::SeparatorParams(delim_));
+    // Файл уже перезаписан заново — состояние не «грязное».
+    // Индекс и набор id-ключей перестраиваются под пустую таблицу.
+    build_index_();
+}
+
+std::vector<size_t> CsvTable::id_columns_() const {
+    std::vector<size_t> result;
+    for (size_t i = 0; i < columns_.size(); ++i) {
+        if (columns_[i].find("id") != std::string::npos) {
+            result.push_back(i);
+        }
+    }
+    return result;
+}
+
+std::string CsvTable::make_id_key_(const std::vector<std::string>& row) const {
+    std::string key;
+    for (size_t idx : id_columns_()) {
+        // Для seed-таблиц конфиг-колонки могут не совпадать с фактическими;
+        // защищаемся от выхода за границы строки документа.
+        if (idx < row.size()) {
+            key += row[idx];
+            key += ID_KEY_SEPARATOR;
+        }
+    }
+    return key;
+}
+
+void CsvTable::build_index_() {
+    index_.clear();
+    id_keys_.clear();
+
+    // Индекс строится только по фактическим колонкам документа: для
+    // seed-таблиц заголовки CSV могут отличаться от конфигурационных
+    // (например "Название" вместо "name"), и неподходящие пропускаются.
+    const auto doc_columns = doc_.GetColumnNames();
+    std::unordered_set<std::string> existing_columns(doc_columns.begin(),
+                                                     doc_columns.end());
+
+    for (const auto& column_name : columns_) {
+        if (!existing_columns.contains(column_name)) {
+            continue;
+        }
+        auto& col_index = index_[column_name];
+        auto column_values = doc_.GetColumn<std::string>(column_name);
+        for (size_t r = 0; r < column_values.size(); ++r) {
+            // emplace хранит только первое вхождение значения.
+            col_index.emplace(std::move(column_values[r]), static_cast<int>(r));
+        }
+    }
+
+    const size_t rows = doc_.GetRowCount();
+    for (size_t r = 0; r < rows; ++r) {
+        id_keys_.insert(make_id_key_(doc_.GetRow<std::string>(r)));
+    }
 }
 
 void CsvTable::init_last_used_id_() {
@@ -125,7 +187,7 @@ void CsvTable::init_last_used_id_() {
 
     auto ids = doc_.GetColumn<int>("id");
     if (!ids.empty()) {
-        last_used_id = *std::max_element(ids.begin(), ids.end());
+        last_used_id_ = *std::max_element(ids.begin(), ids.end());
     }
 }
 
@@ -144,4 +206,5 @@ void CsvTable::create_empty_table_() {
     file.close();
     doc_.Load(file_, rapidcsv::LabelParams(),
               rapidcsv::SeparatorParams(delim_));
+    build_index_();
 }

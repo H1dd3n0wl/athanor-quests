@@ -16,6 +16,8 @@ public:
     TableLoader(const std::string& json_filename);
 
     std::shared_ptr<CsvTable> get_table(const std::string& table_name);
+    // Записывает на диск все изменённые таблицы одним проходом в конце.
+    void save_all();
 
 private:
     void init_table_container();

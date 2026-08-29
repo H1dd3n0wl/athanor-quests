@@ -1,7 +1,10 @@
 #pragma once
 
 #include "rapidcsv.h"
+
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 struct tableConfig {
@@ -15,27 +18,44 @@ struct tableConfig {
 class CsvTable {
 public:
     CsvTable() = default;
-    CsvTable(const tableConfig& cfg);
+    explicit CsvTable(const tableConfig& cfg);
 
-    int getRowIdx(const std::string& column_name, const std::string& data);
-    int getId(int row_idx);
+    // О(1) поиск индекса строки по значению колонки (первое совпадение).
+    int getRowIdx(const std::string& column_name, const std::string& data) const;
+    int getId(int row_idx) const;
     int getOrCreateIdByName(const std::string& name);
-    int getLastId();
+    int getLastId() const;
     int rowCount() const;
-    bool hasRow(const std::vector<std::string>& row);
-    std::vector<std::string> getRow(int row_idx);
-    void appendRow(const std::vector<std::string>& row);
+    bool hasRow(const std::vector<std::string>& row) const;
+    std::vector<std::string> getRow(int row_idx) const;
+
+    // Добавляет строку (с дедупликацией по id-колонкам). Возвращает true,
+    // если строка реально вставлена. Файл на диск не пишется — см. save().
+    bool appendRow(const std::vector<std::string>& row);
+
     void clear();
+    // Записывает на диск один раз, только если данные менялись.
+    void save();
 
     ~CsvTable() = default;
 
 private:
-    int last_used_id = 0;
+    void create_empty_table_();
+    void init_last_used_id_();
+    void build_index_();
+    std::vector<size_t> id_columns_() const;
+    std::string make_id_key_(const std::vector<std::string>& row) const;
+
+    int last_used_id_ = 0;
+    bool dirty_ = false;
     std::string file_;
-    char delim_;
+    char delim_ = ',';
     std::vector<std::string> columns_;
     rapidcsv::Document doc_;
 
-    void create_empty_table_();
-    void init_last_used_id_();
+    // Индекс: имя колонки -> (значение -> первый индекс строки).
+    std::unordered_map<std::string, std::unordered_map<std::string, int>>
+        index_;
+    // Множество составных ключей id-колонок уже вставленных строк.
+    std::unordered_set<std::string> id_keys_;
 };

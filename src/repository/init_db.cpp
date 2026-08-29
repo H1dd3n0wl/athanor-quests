@@ -1,5 +1,6 @@
 #include "ParserRegistry.hpp"
 
+#include "init_db.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>

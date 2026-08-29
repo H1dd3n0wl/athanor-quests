@@ -1,6 +1,5 @@
 #include "handlers/AthanorItemParser.hpp"
 #include "utils/string_utils.hpp"
-#include <regex>
 
 AthanorItemParser::AthanorItemParser(
     std::shared_ptr<CsvTable> athanorItemTable,
@@ -35,8 +34,7 @@ void AthanorItemParser::parseRow(const std::vector<std::string>& row) {
 
     std::string name = row[NAME];
 
-    static const std::regex pattern(R"(^\d+-\d+-\d+-\d+$)");
-    if (std::regex_match(row[COST], pattern)) {
+    if (utils::is_number_range(row[COST], 4)) {
         parseArmor(row);
         return;
     }
