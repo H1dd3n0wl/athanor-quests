@@ -1,13 +1,23 @@
 #pragma once
 
-#include "TableContainer.hpp"
+#include "CsvTable.hpp"
 #include "nlohmann/json.hpp"
+
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 class TableLoader {
 public:
     TableLoader(const std::string& json_filename);
 
     std::shared_ptr<CsvTable> get_table(const std::string& table_name);
+    // Записывает на диск все изменённые таблицы одним проходом в конце.
+    void save_all();
 
 private:
     void init_table_container();
@@ -17,7 +27,9 @@ private:
 
     nlohmann::json tables_cfg_;
     std::string json_filename_;
-    std::unordered_map<std::string, std::shared_ptr<CsvTable>> table_pointers_;
-
-    TableContainer instance_;
+    std::unordered_map<std::string, std::function<std::shared_ptr<CsvTable>()>>
+        builders_;
+    std::unordered_map<std::string, std::shared_ptr<CsvTable>> cache_;
+    std::unordered_set<std::string> generated_tables_;
+    std::mutex mtx_;
 };

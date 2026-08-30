@@ -3,7 +3,7 @@
 #include "CsvParser.hpp"
 #include "TableLoader.hpp"
 #include <memory>
-#include <unordered_set>
+#include <vector>
 
 class ParserRegistry {
 public:
@@ -30,7 +30,7 @@ private:
 
     const std::string json_for_loader_ =
         "../../src/repository/parser/tables_config.json";
-    std::unordered_set<std::unique_ptr<CsvParser>> parsers_;
+    std::vector<std::unique_ptr<CsvParser>> parsers_;
 
     TableLoader loader_;
 };
