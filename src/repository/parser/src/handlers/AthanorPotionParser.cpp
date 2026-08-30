@@ -16,8 +16,17 @@ void AthanorPotionParser::parseRow(const std::vector<std::string>& row) {
 
     std::string raw_name = row[NAME];
 
+    // Имя в исходных данных имеет вид "Зелье Силы (5)": в скобках — количество.
     size_t open_pos = raw_name.find_last_of('(');
     size_t close_pos = raw_name.find_last_of(')');
+    if (open_pos == std::string::npos || close_pos == std::string::npos ||
+        close_pos < open_pos) {
+        // Скобки отсутствуют или повреждены — сохраняем имя как есть.
+        resultTable_->appendRow({std::to_string(cur_id), ATHANOR_WORLD_ID,
+                                 raw_name, "", row[RECIPY], row[DESC]});
+        return;
+    }
+
     std::string count = raw_name.substr(open_pos + 1, close_pos - open_pos - 1);
     std::string name = raw_name.substr(0, open_pos);
     utils::trim(name);

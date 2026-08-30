@@ -80,5 +80,13 @@ std::vector<tableConfig> TableLoader::parse_table_config() {
 
 void TableLoader::load_json() {
     std::ifstream file(json_filename_);
+    if (!file.is_open()) {
+        throw std::runtime_error("Cannot open tables config: " +
+                                 json_filename_);
+    }
     file >> tables_cfg_;
+    if (!file) {
+        throw std::runtime_error("Failed to parse tables config: " +
+                                 json_filename_);
+    }
 }

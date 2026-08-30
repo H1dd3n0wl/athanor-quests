@@ -74,6 +74,13 @@ std::vector<std::string> CsvTable::getRow(int row_idx) const {
 }
 
 bool CsvTable::appendRow(const std::vector<std::string>& row) {
+    if (row.size() < columns_.size()) {
+        throw std::runtime_error(
+            "appendRow: row size mismatch for " + file_ + " (expected " +
+            std::to_string(columns_.size()) + ", got " +
+            std::to_string(row.size()) + ")");
+    }
+
     if (hasRow(row)) {
         return false;
     }

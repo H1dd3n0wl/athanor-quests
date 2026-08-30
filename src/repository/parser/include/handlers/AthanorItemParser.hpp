@@ -16,7 +16,6 @@ private:
     std::shared_ptr<CsvTable> itemToFractionTable_;
 
     void parseArmor(const std::vector<std::string>& row);
-    int parseEquipment(std::string name);
 
 public:
     AthanorItemParser(std::shared_ptr<CsvTable> athanorItemTable,

@@ -40,7 +40,6 @@ void PseudonorHorseParser::parseRow(const std::vector<std::string>& row) {
             {std::to_string(cur_id), std::to_string(element_id)});
     }
 
-    int rarity_idx = rarityTable_->getRowIdx("name", rarity_name);
     int rarity_id = rarityTable_->getOrCreateIdByName(rarity_name);
 
     std::vector<std::string> result_row = {std::to_string(cur_id),
