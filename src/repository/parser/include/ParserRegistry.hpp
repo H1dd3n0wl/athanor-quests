@@ -28,8 +28,8 @@ private:
     void load_pseudonor_spells_parser();
     void load_pseudonor_stones_parser();
 
-    const std::string json_for_loader_ =
-        "../../src/repository/parser/tables_config.json";
+    // Путь задаётся в CMake (target_compile_definitions -> ATHANOR_CONFIG_PATH).
+    const std::string json_for_loader_ = ATHANOR_CONFIG_PATH;
     std::vector<std::unique_ptr<CsvParser>> parsers_;
 
     TableLoader loader_;

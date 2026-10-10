@@ -1,6 +1,12 @@
 add_executable(bot main.cpp)
-target_link_libraries(bot PRIVATE pqxx)
-target_include_directories(bot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/include)
+
+# src/ нужен для include путей вида <repository/...> и <model/...>.
+target_include_directories(bot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+# pqxx к bot напрямую не подключаем — он приходит транзитивно через repo.
+target_link_libraries(bot PRIVATE repo model)
 
 add_subdirectory(repository)
-target_link_libraries(bot PRIVATE repo)
+add_subdirectory(model)
+
+athanor_target_defaults(bot)

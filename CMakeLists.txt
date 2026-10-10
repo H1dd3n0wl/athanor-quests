@@ -15,6 +15,8 @@ add_library(utils STATIC include/utils/string_utils.hpp
 
 target_include_directories(utils PUBLIC include)
 
+athanor_target_defaults(utils)
+
 add_subdirectory(src)
 if(BUILD_TESTS)
     # add_subdirectory(tests)
