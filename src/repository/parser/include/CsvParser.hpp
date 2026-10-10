@@ -14,7 +14,7 @@ public:
     virtual ~CsvParser() = default;
 
     void parse() {
-        for (size_t r = 0; r < mainTable->rowCount(); ++r) {
+        for (int r = 0; r < mainTable->rowCount(); ++r) {
             auto row = mainTable->getRow(r);
             parseRow(row); // вызываем виртуальный метод для каждой строки
         }
