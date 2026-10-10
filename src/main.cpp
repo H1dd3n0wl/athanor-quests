@@ -1,4 +1,6 @@
 #include "Config.hpp"
+#include "CatalogQuery.hpp"
+#include "dao/Catalog.hpp"
 #include "dao/CharacterDao.hpp"
 #include "init_db.hpp"
 
@@ -28,10 +30,28 @@ int main() {
         apply_migration(conn, cfg.migrationsDir + "/V2__game_state.sql");
         load_prepared_data(conn, ATHANOR_CONFIG_PATH);
 
-        // Слой CRUD игрового состояния доступен.
+        // Этап 2: справочники полностью кэшируются в память.
+        const repository::Catalog cat = repository::loadCatalog(conn);
+
+        // Набор операций DAO для игрового состояния тоже доступен.
         repository::CharacterDao dao(conn);
 
-        std::cout << "Пайплайн готов: схема + справочники + игровое состояние.\n";
+        std::cout << "Загружено справочников: " << cat.items.size()
+                  << " предметов, " << cat.fractions.size() << " фракций, "
+                  << cat.skills.size() << " навыков, " << cat.spells.size()
+                  << " заклинаний, " << cat.creatures.size()
+                  << " существ.\n";
+
+        const auto swords = game::findItems(cat, "меч");
+        std::cout << "Поиск «меч»: " << swords.size() << " записей\n";
+        for (const auto* item : swords) {
+            const model::World* world =
+                repository::byId(cat.worlds, cat.worldIdx, item->worldId);
+            const model::Rarity* rarity =
+                repository::byId(cat.rarities, cat.rarityIdx, item->rarityId);
+            std::cout << "  - " << item->name << " [" << world->name << ", "
+                      << rarity->name << "]\n";
+        }
         // Явный сброс: буфер не должен зависеть от штатного завершения
         // процесса (на этой системе libpqxx.so падает в __cxa_finalize,
         // см. AGENTS.md).
