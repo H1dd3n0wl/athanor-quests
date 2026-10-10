@@ -3,6 +3,7 @@
 set(REPO_SOURCES
     init_db.cpp
     dao/CharacterDao.cpp
+    dao/Catalog.cpp
     parser/src/CsvTable.cpp
     parser/src/ParserRegistry.cpp
     parser/src/TableLoader.cpp
