@@ -10,6 +10,7 @@
 #include "wiki.hpp"
 #include "views/sheet_view.hpp"
 
+#include <csignal>
 #include <iostream>
 
 namespace bot {
@@ -69,8 +70,17 @@ void BotApp::run() {
     TgBot::TgLongPoll longPoll(tg_);
     const TgBot::User::Ptr me = tg_.getApi().getMe();
     std::cout << "Бот @" << me->username.value_or("?")
-              << " запущен (long polling)\n";
-    longPoll.start();
+              << " запущен (long polling, остановка — Ctrl+C)\n";
+    // startLoop: SIGINT/SIGTERM штатно останавливают цикл; ошибки
+    // поллинга (сеть, логические ответы Telegram) логируем и продолжаем —
+    // одиночный сбой не убивает бота.
+    longPoll.startLoop(
+        [](const std::exception& e) {
+            std::cerr << "Ошибка long polling: " << e.what() << "\n";
+        },
+        {SIGINT, SIGTERM});
+    std::cout << "Остановлено.\n";
+    std::cout.flush();
 }
 
 void BotApp::registerHandlers() {

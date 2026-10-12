@@ -48,6 +48,13 @@ CommandBus::CommandBus(TgBot::Bot& tg) : tg_(tg) {
                                   << e.what() << "\n";
                         reply(tg_, message->chat->id,
                               "Что-то пошло не так. Попробуйте ещё раз.");
+                    } catch (...) {
+                        // Не std-исключение — пользователю всё равно даём
+                        // понятный ответ, бот не падает.
+                        std::cerr << "Команда /" << name
+                                  << " упала (не std-исключение)\n";
+                        reply(tg_, message->chat->id,
+                              "Что-то пошло не так. Попробуйте ещё раз.");
                     }
                     return;  // команды не попадают в текстовый обработчик
                 }
@@ -58,6 +65,11 @@ CommandBus::CommandBus(TgBot::Bot& tg) : tg_(tg) {
                 } catch (const std::exception& e) {
                     std::cerr << "Текстовый обработчик упал: " << e.what()
                               << "\n";
+                    reply(tg_, message->chat->id,
+                          "Что-то пошло не так. Попробуйте ещё раз.");
+                } catch (...) {
+                    std::cerr << "Текстовый обработчик упал "
+                              << "(не std-исключение)\n";
                     reply(tg_, message->chat->id,
                           "Что-то пошло не так. Попробуйте ещё раз.");
                 }
@@ -80,6 +92,12 @@ CommandBus::CommandBus(TgBot::Bot& tg) : tg_(tg) {
                 } catch (const std::exception& e) {
                     std::cerr << "Колбэк " << prefix << " упал: " << e.what()
                               << "\n";
+                    if (const std::int64_t chatId = chatIdOf(query); chatId)
+                        reply(tg_, chatId,
+                              "Что-то пошло не так. Попробуйте ещё раз.");
+                } catch (...) {
+                    std::cerr << "Колбэк " << prefix
+                              << " упал (не std-исключение)\n";
                     if (const std::int64_t chatId = chatIdOf(query); chatId)
                         reply(tg_, chatId,
                               "Что-то пошло не так. Попробуйте ещё раз.");
