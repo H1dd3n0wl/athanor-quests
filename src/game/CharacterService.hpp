@@ -43,6 +43,24 @@ public:
     // Мага). Уровень не растёт. false — навык неизвестен или уже изучен.
     bool grantSkillGm(model::CharacterSheet& sheet, int skillId);
 
+    // ---------- Кошелёк (/wallet) ----------
+    // Какая валюта изменяется записью игрока.
+    enum class Wallet { Pp, Cc, L };
+    // Итог записи.
+    enum class WalletStatus { Ok, WouldGoNegative, Unknown };
+
+    // Запись ±рр/±сс/±L (награды и траты, решённые гейммастером за столом):
+    // без игровых правил, кроме запрета ухода баланса в минус. delta может
+    // быть отрицательным; пишет изменения в БД через dao_.
+    WalletStatus adjustMoney(model::CharacterSheet& sheet, Wallet wallet,
+                             int delta);
+
+    // ---------- Выдача предмета (/give) ----------
+    // Без игровых правил (решение ГМ): выдаёт экземпляр шаблона в
+    // инвентарь, если шаблон существует. Возвращает id экземпляра
+    // или 0, если шаблона нет.
+    int giveItem(model::CharacterSheet& sheet, int templateId);
+
 private:
     // Дозагружает в лист инвентарь, экипировку, изученные сущности и
     // потраченные очки по веткам.

@@ -331,6 +331,37 @@ std::vector<int> CharacterDao::artifactsOf(int characterId) const {
     return out;
 }
 
+std::vector<std::pair<int, int>>
+CharacterDao::artifactSlotsOf(int characterId) const {
+    pqxx::nontransaction tx(conn_);
+    const pqxx::result rows = exec_params(tx,
+        "SELECT slot_id, artifact_id FROM character_artifact "
+        "WHERE character_id = $1 AND slot_id IS NOT NULL ORDER BY slot_id",
+        characterId);
+    std::vector<std::pair<int, int>> out;
+    out.reserve(rows.size());
+    for (const auto& r : rows)
+        out.emplace_back(r[0].as<int>(), r[1].as<int>());
+    return out;
+}
+
+void CharacterDao::equipArtifact(int characterId, int artifactId,
+                                 int slotId) {
+    pqxx::work work(conn_);
+    exec_params(work, "UPDATE character_artifact SET slot_id = $3 "
+                      "WHERE character_id = $1 AND artifact_id = $2",
+                characterId, artifactId, slotId);
+    work.commit();
+}
+
+void CharacterDao::unequipArtifact(int characterId, int artifactId) {
+    pqxx::work work(conn_);
+    exec_params(work, "UPDATE character_artifact SET slot_id = NULL "
+                      "WHERE character_id = $1 AND artifact_id = $2",
+                characterId, artifactId);
+    work.commit();
+}
+
 void CharacterDao::addHorse(int characterId, int horseId) {
     pqxx::work work(conn_);
     exec_params(work, "INSERT INTO character_horse (character_id, horse_id) "

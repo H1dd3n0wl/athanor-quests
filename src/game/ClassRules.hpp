@@ -47,7 +47,8 @@ public:
         bool athanor, int level, const std::string& elementName);
 };
 
-// Круг магии: навык класса Маг типа «Основной» с именем «круг магии».
+// Круг магии: навык класса Мага типа «Основной» — «N-ый круг магии X»
+// (Атанор) или «Познание X N» (Псевдонор, см. Pseudonor/Skills.tex).
 bool isCircleSkill(const model::Skill& skill, const repository::Catalog& cat);
 
 // Пересчитывает circleIds листа и флаг pendingCircleChoice.

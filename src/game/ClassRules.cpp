@@ -106,8 +106,13 @@ bool isCircleSkill(const model::Skill& skill,
     const model::CharacterClass* mage = byName(cat.classes, "Маг");
     const model::SkillType* basic = byName(cat.skillTypes, "Основной");
     if (!mage || !basic) return false;
-    return skill.classId == mage->id && skill.typeId == basic->id &&
-           skill.name.find("круг магии") != std::string::npos;
+    if (skill.classId != mage->id || skill.typeId != basic->id) return false;
+    // Атанор: «N-ый круг магии <стихия>». Псевдонор: «Познание <стихия> N» —
+    // по правилам энциклопедии это эквивалент круга (Pseudonor/Skills.tex:
+    // «вместо изучения определенного круга стихии магии вы осваиваете
+    // Познание стихии»).
+    return skill.name.find("круг магии") != std::string::npos ||
+           skill.name.find("Познание ") != std::string::npos;
 }
 
 void refreshCircles(model::CharacterSheet& sheet,

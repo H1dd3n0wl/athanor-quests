@@ -63,6 +63,8 @@ void CharacterService::fillSheet(model::CharacterSheet& sheet) const {
     sheet.skillIds = dao_.skillsOf(id);
     sheet.spellIds = dao_.spellsOf(id);
     sheet.artifactIds = dao_.artifactsOf(id);
+    for (const auto& [slotId, artifactId] : dao_.artifactSlotsOf(id))
+        sheet.artifactSlots.emplace(slotId, artifactId);
     sheet.horseIds = dao_.horsesOf(id);
     for (const auto& [classId, spent] : dao_.branchPointsOf(id))
         sheet.branchPoints.emplace(classId, spent);
@@ -100,6 +102,41 @@ bool CharacterService::grantSkillGm(model::CharacterSheet& sheet,
     // Очков не тратит; пересчитывает круги/ману и снимает флаг выбора круга.
     refreshCircles(sheet, cat_);
     return true;
+}
+
+CharacterService::WalletStatus
+CharacterService::adjustMoney(model::CharacterSheet& sheet, Wallet wallet,
+                              int delta) {
+    if (delta == 0) return WalletStatus::Ok;
+    int* balance = nullptr;
+    switch (wallet) {
+        case Wallet::Pp: balance = &sheet.character.moneyPp; break;
+        case Wallet::Cc: balance = &sheet.character.moneyCc; break;
+        case Wallet::L:
+            balance = &sheet.character.legendariumAmount;
+            break;
+    }
+    if (*balance + delta < 0) return WalletStatus::WouldGoNegative;
+    *balance += delta;
+    dao_.updateCharacter(sheet.character);
+    return WalletStatus::Ok;
+}
+
+int CharacterService::giveItem(model::CharacterSheet& sheet,
+                               int templateId) {
+    // Правил приобретения в игре нет — проверяется только существование
+    // шаблона («выдать несуществующее» — ошибка данных, а не игры).
+    const model::ItemTemplate* item =
+        repository::byId(cat_.items, cat_.itemIdx, templateId);
+    if (!item) return 0;
+    const int instanceId =
+        dao_.addItemInstance(sheet.character.id, templateId);
+    model::ItemInstance instance;
+    instance.id = instanceId;
+    instance.templateId = templateId;
+    instance.ownerId = sheet.character.id;
+    sheet.items.push_back(instance);
+    return instanceId;
 }
 
 std::optional<model::CharacterSheet>

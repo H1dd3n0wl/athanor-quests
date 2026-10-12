@@ -1,4 +1,5 @@
-# Зависимости: libpqxx (системная), rapidcsv и nlohmann/json (FetchContent).
+# Зависимости: libpqxx и Boost/CURL (системные), rapidcsv, nlohmann/json и
+# tgbot-cpp (FetchContent).
 
 # libpqxx: самосборка libpqxx ставит CMake-конфиг с таргетом pqxx::pqxx,
 # а Debian/Ubuntu-пакеты — только pkg-config. Сначала пробуем find_package,
@@ -53,16 +54,38 @@ else()
   set(RAPIDCSV_TARGET rapidcsv)
 endif()
 
+# nlohmann/json: имя FetchContent = имени пакета (`find_package(nlohmann_json)`),
+# чтобы OVERRIDE_FIND_PACKAGE перехватывал вызов внутри tgbot-cpp.
 FetchContent_Declare(
-    json
+    nlohmann_json
     GIT_REPOSITORY https://github.com/nlohmann/json.git
     GIT_TAG v3.12.0
     OVERRIDE_FIND_PACKAGE
 )
 
-FetchContent_MakeAvailable(json)
+FetchContent_MakeAvailable(nlohmann_json)
 if(TARGET nlohmann_json::nlohmann_json)
     set(NLOHMANN_JSON_TARGET nlohmann_json::nlohmann_json)
 else()
     set(NLOHMANN_JSON_TARGET nlohmann_json)
 endif()
+
+# tgbot-cpp: Telegram Bot API (C++20; внутри делает find_package(Boost/CURL/
+# nlohmann_json) — Boost/CURL системные, nlohmann_json перехвачен нашим
+# FetchContent). Таргет: TgBot::TgBot.
+FetchContent_Declare(
+    tgbot-cpp
+    GIT_REPOSITORY https://github.com/reo7sp/tgbot-cpp.git
+    GIT_TAG v1.13
+    OVERRIDE_FIND_PACKAGE
+)
+
+# Подпроект ставит install(EXPORT), который требует включения в export set
+# нашей цели nlohmann_json, — install-правила подпроекта отключаем (проект
+# сам по себе не устанавливается). CMP0167: find_package(Boost) в v1.13 идёт
+# через устаревший модуль — переводим в режим config-пакета (он есть).
+set(CMAKE_SKIP_INSTALL_RULES ON)
+set(CMAKE_POLICY_DEFAULT_CMP0167 NEW)
+FetchContent_MakeAvailable(tgbot-cpp)
+unset(CMAKE_POLICY_DEFAULT_CMP0167)
+set(CMAKE_SKIP_INSTALL_RULES OFF)

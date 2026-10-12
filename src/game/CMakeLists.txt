@@ -1,6 +1,7 @@
 # game — чистая логика (поиск по справочникам, лист персонажа, тренировка).
 # Не знает про Telegram и состояние боя.
 set(GAME_SOURCES
+    ArtifactService.cpp
     CatalogQuery.cpp
     CharacterService.cpp
     ClassRules.cpp
