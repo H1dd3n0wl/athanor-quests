@@ -3,6 +3,7 @@
 #include "character.hpp"
 #include "init_db.hpp"
 #include "keyboards.hpp"
+#include "training.hpp"
 #include "wiki.hpp"
 #include "views/sheet_view.hpp"
 
@@ -54,6 +55,7 @@ BotApp::BotApp(const app::Config& cfg)
     wiki::registerWiki(bus_, tg_, sessions_, cat_);
     wiki::registerAliases(bus_, tg_, sessions_, cat_);
     chars::registerCharacter(bus_, tg_, sessions_, characters_, dao_, cat_);
+    train::registerTraining(bus_, tg_, sessions_, characters_, training_, cat_);
 }
 
 void BotApp::run() {
@@ -97,6 +99,10 @@ void BotApp::registerHandlers() {
         }
         if (session.awaiting == Input::CharName) {
             chars::handleNameInput(tg_, sessions_, cat_, message);
+            return;
+        }
+        if (session.awaiting == Input::TrainQuery) {
+            train::handleTrainQueryInput(tg_, sessions_, cat_, message);
             return;
         }
         if (session.awaiting != Input::None) {

@@ -3,6 +3,7 @@ set(BOT_SOURCES
     BotApp.cpp
     CommandBus.cpp
     character.cpp
+    training.cpp
     wiki.cpp
     views/catalog_views.cpp
     views/sheet_view.cpp
