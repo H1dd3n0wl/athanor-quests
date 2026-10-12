@@ -20,6 +20,7 @@ private:
     void load_athanor_potions_parser();
     void load_athanor_skills_parser();
     void load_athanor_spells_parser();
+    void load_training_prices_parser();
     void load_pseudonor_artifacts_parser();
     void load_pseudonor_fractions_parser();
     void load_pseudonor_horses_parser();

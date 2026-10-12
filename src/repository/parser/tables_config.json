@@ -265,8 +265,23 @@
                 "name",
                 "class_id",
                 "type_id",
-                "cost",
+                "legendarium_cost",
+                "category",
+                "step",
                 "description"
+            ]
+        },
+        "training_price": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "generated": true,
+            "columns": [
+                "id",
+                "world_id",
+                "skill_group",
+                "category",
+                "step",
+                "price"
             ]
         },
         "skill_requirement": {
@@ -366,7 +381,8 @@
                 "class",
                 "type",
                 "requirement",
-                "description"
+                "description",
+                "category"
             ]
         },
         "athanor_spells": {
@@ -438,7 +454,7 @@
                 "name",
                 "class",
                 "type",
-                "cost",
+                "legendarium_cost",
                 "requirement",
                 "description"
             ]
@@ -461,6 +477,17 @@
                 "name",
                 "rarity",
                 "description"
+            ]
+        },
+        "training_prices": {
+            "path": "../../database/seed_data/",
+            "delimiter": ";",
+            "columns": [
+                "world_id",
+                "skill_group",
+                "category",
+                "step",
+                "price"
             ]
         }
     }

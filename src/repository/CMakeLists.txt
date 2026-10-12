@@ -22,6 +22,7 @@ set(REPO_SOURCES
     parser/src/handlers/PseudonorSkillParser.cpp
     parser/src/handlers/PseudonorSpellParser.cpp
     parser/src/handlers/PseudonorStoneParser.cpp
+    parser/src/handlers/TrainingPriceParser.cpp
 )
 
 add_library(repo STATIC ${REPO_SOURCES})

@@ -15,6 +15,7 @@
 #include "handlers/PseudonorSkillParser.hpp"
 #include "handlers/PseudonorSpellParser.hpp"
 #include "handlers/PseudonorStoneParser.hpp"
+#include "handlers/TrainingPriceParser.hpp"
 
 ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
     // Фракции парсятся первыми: парсеры существ и предметов ссылаются
@@ -36,6 +37,9 @@ ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
     load_pseudonor_items_parser();
     load_pseudonor_skills_parser();
     load_pseudonor_spells_parser();
+
+    // Цены обучения не зависят от прочих парсеров — порядок произвольный.
+    load_training_prices_parser();
 }
 
 void ParserRegistry::load_athanor_artifacts_parser() {
@@ -200,6 +204,14 @@ void ParserRegistry::load_pseudonor_spells_parser() {
     parsers_.push_back(std::make_unique<PseudonorSpellParser>(
         pseudonor_spells_table, result_spell_table, type_table, element_table,
         spell_element_table));
+}
+
+void ParserRegistry::load_training_prices_parser() {
+    auto training_prices_table = loader_.get_table("training_prices");
+    auto result_training_price_table = loader_.get_table("training_price");
+
+    parsers_.push_back(std::make_unique<TrainingPriceParser>(
+        training_prices_table, result_training_price_table));
 }
 
 void ParserRegistry::load_pseudonor_stones_parser() {

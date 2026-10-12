@@ -250,8 +250,8 @@ Catalog loadCatalog(pqxx::connection& conn) {
 
     {
         const pqxx::result rows = work.exec(
-            "SELECT id, world_id, name, class_id, type_id, cost, description "
-            "FROM skill");
+            "SELECT id, world_id, name, class_id, type_id, legendarium_cost, "
+            "category, step, description FROM skill");
         cat.skills.reserve(rows.size());
         for (const auto& r : rows) {
             model::Skill s;
@@ -260,9 +260,28 @@ Catalog loadCatalog(pqxx::connection& conn) {
             s.name = txt(r, "name");
             s.classId = opt_int(r, "class_id");
             s.typeId = r["type_id"].as<int>();
-            s.cost = opt_int(r, "cost");
+            s.legendariumCost = opt_int(r, "legendarium_cost");
+            s.category = opt_int(r, "category");
+            s.step = opt_int(r, "step");
             s.description = txt(r, "description");
             cat.skills.push_back(std::move(s));
+        }
+    }
+
+    {
+        const pqxx::result rows = work.exec(
+            "SELECT id, world_id, skill_group, category, step, price "
+            "FROM training_price");
+        cat.trainingPrices.reserve(rows.size());
+        for (const auto& r : rows) {
+            model::TrainingPrice t;
+            t.id = r["id"].as<int>();
+            t.worldId = r["world_id"].as<int>();
+            t.skillGroup = txt(r, "skill_group");
+            t.category = r["category"].as<int>();
+            t.step = r["step"].as<int>();
+            t.price = r["price"].as<int>();
+            cat.trainingPrices.push_back(std::move(t));
         }
     }
 
