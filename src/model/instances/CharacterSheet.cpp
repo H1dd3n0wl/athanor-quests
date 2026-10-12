@@ -47,4 +47,15 @@ bool CharacterSheet::isEquipped(int itemInstanceId) const {
     return false;
 }
 
+int CharacterSheet::maxMana() const {
+    // Правило энциклопедии: максимум маны = 10 x число изученных кругов.
+    return 10 * static_cast<int>(circleIds.size());
+}
+
+int CharacterSheet::spentPoints() const {
+    int total = 0;
+    for (const auto& [classId, spent] : branchPoints) total += spent;
+    return total;
+}
+
 }  // namespace model

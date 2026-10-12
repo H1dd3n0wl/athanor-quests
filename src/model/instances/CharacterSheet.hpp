@@ -25,11 +25,29 @@ struct CharacterSheet {
     std::vector<int> artifactIds;
     std::vector<int> horseIds;
 
+    // Круги магии среди изученных навыков (classId = Маг, тип Основной,
+    // имя «N-ый круг магии X»). Классифицирует CharacterService при сборке
+    // листа; по кругам считается максимум маны.
+    std::vector<int> circleIds;
+
+    // Потраченные очки прокачки по веткам: class_id -> spent. Уровень —
+    // кэш суммы этих очков по всем веткам.
+    std::map<int, int> branchPoints;
+
+    // Маг, ещё не выбравший начальный круг (выдаётся гейммастером отдельным
+    // шагом — grantSkillGm). Чисто подсказка для UI, в БД не хранится.
+    bool pendingCircleChoice = false;
+
     // --- Запросы к составу листа (без обращения к БД) ---
     bool hasSkill(int skillId) const;
     bool hasSpell(int spellId) const;
     bool hasArtifact(int artifactId) const;
     bool hasHorse(int horseId) const;
+
+    // Максимум маны: 10 за каждый изученный круг магии.
+    int maxMana() const;
+    // Сумма потраченных очков прокачки по всем веткам (= уровень).
+    int spentPoints() const;
 
     // Экземпляр по id или nullptr, если его нет в инвентаре.
     const ItemInstance* findItem(int itemInstanceId) const;
