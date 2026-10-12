@@ -15,7 +15,7 @@ enum class TrainingStatus {
     Ok,                   // требования выполнены, средств достаточно
     AlreadyKnown,         // навык/заклинание уже есть у персонажа
     MissingPrerequisite,  // не выучены обязательные навыки-предпосылки
-    NotEnoughMoney,       // цена выше, чем money у персонажа
+    NotEnoughMoney,       // цена выше баланса активной мировой валюты
     Unknown,              // записи нет в справочнике
 };
 
@@ -55,6 +55,16 @@ public:
 private:
     repository::CharacterDao& dao_;
     const repository::Catalog& cat_;
+
+    // id мира, где ходовая валюта — рр (Атанор).
+    int athanorWorldId() const;
+    // Кошелёк, из которого платится навык этого мира: атанорский — из рр,
+    // псевдонорский — из Легендариума (L).
+    // TODO(этап 3.2): атанорские цены возьмутся из training_price,
+    // псевдонорское поле cost переименуется в legendarium_cost; курс
+    // 1 сс = 2 рр — при обучении атанорского навыка из Псевдонора.
+    int balanceFor(const model::CharacterSheet& sheet, int worldId) const;
+    int& balanceFor(model::CharacterSheet& sheet, int worldId);
 };
 
 }  // namespace game

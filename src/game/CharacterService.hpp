@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dao/Catalog.hpp"
 #include "dao/CharacterDao.hpp"
 #include "instances/CharacterSheet.hpp"
 
@@ -10,13 +11,18 @@
 namespace game {
 
 // Создание и загрузка агрегата персонажа (CharacterSheet) поверх CharacterDao.
-// Лист собирается только из игрового состояния (V2-таблицы); справочные
-// шаблоны сюда не копируются — их резолвит Catalog по id.
+// Лист собирается из игрового состояния (V2/V3-таблицы); справочные шаблоны
+// (классы, типы навыков) резолвятся из Catalog.
 class CharacterService {
 public:
-    explicit CharacterService(repository::CharacterDao& dao);
+    CharacterService(repository::CharacterDao& dao,
+                     const repository::Catalog& cat);
 
-    // Создаёт персонажа в БД и возвращает его (пока пустой) лист.
+    // Создаёт персонажа: стартовый пакет класса (талант-основа + основы
+    // базовых навыков; у Мага — магический навык 1), списание 1 очка в
+    // родной ветке, уровень = 1. character.classId обязателен.
+    // Круг Мага здесь НЕ выдаётся: лист помечается pendingCircleChoice,
+    // выбор круга идёт отдельным шагом через grantSkillGm().
     model::CharacterSheet createCharacter(const model::Character& character);
 
     // Собирает лист по id персонажа; nullopt, если персонажа нет.
@@ -32,11 +38,28 @@ public:
     // активный персонаж не выбран или не существует.
     std::optional<model::CharacterSheet> activeSheet(int64_t telegramId) const;
 
+    // Выдача навыка гейммастером: записывает навык в лист бесплатно и без
+    // очков прокачки (дополнительные навыки в любой момент + начальный круг
+    // Мага). Уровень не растёт. false — навык неизвестен или уже изучен.
+    bool grantSkillGm(model::CharacterSheet& sheet, int skillId);
+
 private:
-    // Дозагружает в лист инвентарь, экипировку и изученные сущности.
+    // Дозагружает в лист инвентарь, экипировку, изученные сущности и
+    // потраченные очки по веткам.
     void fillSheet(model::CharacterSheet& sheet) const;
 
+    // Пересчитывает круги магии (мана) и флаг pendingCircleChoice.
+    void recomputeDerived(model::CharacterSheet& sheet) const;
+    // Уровень = сумма потраченных очков по веткам; пишет кэш в БД.
+    void recomputeLevel(model::CharacterSheet& sheet) const;
+
+    // Круг магии: навык класса Маг типа «Основной» с именем «круг магии».
+    bool isCircleSkill(const model::Skill& skill) const;
+    // Выдаёт стартовый пакет класса в БД, возвращает id выученных навыков.
+    std::vector<int> grantPackage(int characterId, int classId) const;
+
     repository::CharacterDao& dao_;
+    const repository::Catalog& cat_;
 };
 
 }  // namespace game

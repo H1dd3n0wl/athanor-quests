@@ -6,6 +6,23 @@ TrainingService::TrainingService(repository::CharacterDao& dao,
                                  const repository::Catalog& cat)
     : dao_(dao), cat_(cat) {}
 
+int TrainingService::athanorWorldId() const {
+    for (const auto& world : cat_.worlds)
+        if (world.name == "Атанор") return world.id;
+    return 1;  // запасной вариант: Атанор — первый мир
+}
+
+int TrainingService::balanceFor(const model::CharacterSheet& sheet,
+                                int worldId) const {
+    return worldId == athanorWorldId() ? sheet.character.moneyPp
+                                       : sheet.character.legendariumAmount;
+}
+
+int& TrainingService::balanceFor(model::CharacterSheet& sheet, int worldId) {
+    return worldId == athanorWorldId() ? sheet.character.moneyPp
+                                       : sheet.character.legendariumAmount;
+}
+
 TrainingCheck TrainingService::checkSkill(const model::CharacterSheet& sheet,
                                           int skillId) const {
     TrainingCheck check;
@@ -30,7 +47,7 @@ TrainingCheck TrainingService::checkSkill(const model::CharacterSheet& sheet,
         return check;
     }
 
-    if (skill->cost && sheet.character.money < *skill->cost) {
+    if (skill->cost && balanceFor(sheet, skill->worldId) < *skill->cost) {
         check.status = TrainingStatus::NotEnoughMoney;
         return check;
     }
@@ -45,9 +62,11 @@ TrainingCheck TrainingService::trainSkill(model::CharacterSheet& sheet,
     if (!check.allowed()) return check;
 
     if (check.cost && *check.cost > 0) {
-        sheet.character.money -= *check.cost;
-        dao_.setCharacterStats(sheet.character.id, sheet.character.level,
-                               sheet.character.exp, sheet.character.money);
+        const model::Skill* skill =
+            repository::byId(cat_.skills, cat_.skillIdx, skillId);
+        if (!skill) return check;
+        balanceFor(sheet, skill->worldId) -= *check.cost;
+        dao_.updateCharacter(sheet.character);
     }
     dao_.learnSkill(sheet.character.id, skillId);
     sheet.skillIds.push_back(skillId);
