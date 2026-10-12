@@ -31,8 +31,16 @@ public:
     std::vector<model::Character> charactersOf(int playerId) const;
     void setCharacterLocation(int id, int worldId,
                               std::optional<int> fractionId);
-    void setCharacterStats(int id, int level, int exp, int money);
+    // Пишет изменяемые поля листа: уровень, опыт, оба баланса (рр/сс),
+    // Легендариум и текущую ману.
+    void updateCharacter(const model::Character& character);
     void removeCharacter(int id);
+
+    // ---------- Очки прокачки по веткам ----------
+    // Добавляет delta к потраченным очкам ветки (создание: +1) или создаёт
+    // запись. Пары (class_id, spent).
+    void addBranchPoints(int characterId, int classId, int delta);
+    std::vector<std::pair<int, int>> branchPointsOf(int characterId) const;
 
     // ---------- Экземпляры предметов ----------
     int addItemInstance(int ownerId, int templateId);
