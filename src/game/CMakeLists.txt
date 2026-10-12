@@ -1,7 +1,9 @@
-# game — чистая логика (поиск по справочникам, позже валидации листа
-# персонажа). Не знает про Telegram и состояние боя.
+# game — чистая логика (поиск по справочникам, лист персонажа, тренировка).
+# Не знает про Telegram и состояние боя.
 set(GAME_SOURCES
     CatalogQuery.cpp
+    CharacterService.cpp
+    TrainingService.cpp
 )
 
 add_library(game STATIC ${GAME_SOURCES})
