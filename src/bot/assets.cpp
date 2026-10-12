@@ -1,7 +1,10 @@
 #include "assets.hpp"
 
+#include "CatalogQuery.hpp"
+#include "views/catalog_views.hpp"
 #include "views/sheet_view.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <optional>
@@ -61,6 +64,73 @@ std::optional<std::pair<Wallet, int>> parseAmount(const std::string& arg) {
 void registerAssets(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
                     game::CharacterService& chars,
                     const repository::Catalog& cat) {
+    // Выдача предмета без правил (только «шаблон существует»).
+    bus.command("give", [&tg, &chars, &cat](TgBot::Message::Ptr message) {
+        const std::int64_t chatId = message->chat->id;
+        const std::string& text = message->text.value_or("");
+        const std::size_t space = text.find(' ');
+        if (space == std::string::npos || space + 1 >= text.size()) {
+            CommandBus::reply(
+                tg, chatId,
+                "Формат: /give <id или название> — выдать предмет в "
+                "инвентарь. Искать id: /item <название>.");
+            return;
+        }
+        auto sheet = chars.activeSheet(chatId);
+        if (!sheet) {
+            CommandBus::reply(tg, chatId,
+                              "Активный персонаж не выбран. Список: "
+                              "/characters.");
+            return;
+        }
+
+        const std::string arg = text.substr(space + 1);
+        // Число — id шаблона; иначе — поиск по названию.
+        const bool numeric =
+            !arg.empty() &&
+            std::all_of(arg.begin(), arg.end(), [](unsigned char c) {
+                return std::isdigit(c);
+            });
+        if (numeric) {
+            const int templateId = std::stoi(arg);
+            const int instanceId = chars.giveItem(*sheet, templateId);
+            if (instanceId == 0) {
+                CommandBus::reply(tg, chatId,
+                                  "Шаблона предмета #" + arg + " нет.");
+                return;
+            }
+            const model::ItemTemplate* item =
+                repository::byId(cat.items, cat.itemIdx, templateId);
+            CommandBus::reply(tg, chatId,
+                              "Выдано: " + item->name + " (экз. #" +
+                                  std::to_string(instanceId) +
+                                  "). Инвентарь: /inventory.");
+            return;
+        }
+
+        const std::vector<const model::ItemTemplate*> found =
+            game::findItems(cat, arg);
+        if (found.empty()) {
+            CommandBus::reply(tg, chatId,
+                              "Предмет «" + arg + "» не найден.");
+            return;
+        }
+        if (found.size() > 1) {
+            std::ostringstream out;
+            out << "Найдено несколько — уточните id:\n";
+            for (std::size_t i = 0; i < found.size() && i < 8; ++i)
+                out << "  " << views::itemLine(cat, *found[i]) << "\n";
+            CommandBus::reply(tg, chatId, out.str());
+            return;
+        }
+        const int instanceId =
+            chars.giveItem(*sheet, found.front()->id);
+        CommandBus::reply(tg, chatId,
+                          "Выдано: " + found.front()->name + " (экз. #" +
+                              std::to_string(instanceId) +
+                              "). Инвентарь: /inventory.");
+    });
+
     bus.command("wallet",
                 [&tg, &chars](TgBot::Message::Ptr message) {
                     const std::int64_t chatId = message->chat->id;

@@ -120,6 +120,23 @@ CharacterService::adjustMoney(model::CharacterSheet& sheet, Wallet wallet,
     return WalletStatus::Ok;
 }
 
+int CharacterService::giveItem(model::CharacterSheet& sheet,
+                               int templateId) {
+    // Правил приобретения в игре нет — проверяется только существование
+    // шаблона («выдать несуществующее» — ошибка данных, а не игры).
+    const model::ItemTemplate* item =
+        repository::byId(cat_.items, cat_.itemIdx, templateId);
+    if (!item) return 0;
+    const int instanceId =
+        dao_.addItemInstance(sheet.character.id, templateId);
+    model::ItemInstance instance;
+    instance.id = instanceId;
+    instance.templateId = templateId;
+    instance.ownerId = sheet.character.id;
+    sheet.items.push_back(instance);
+    return instanceId;
+}
+
 std::optional<model::CharacterSheet>
 CharacterService::loadSheet(int characterId) const {
     const std::optional<model::Character> character =
