@@ -1,5 +1,6 @@
 #include "BotApp.hpp"
 
+#include "artifacts.hpp"
 #include "assets.hpp"
 #include "character.hpp"
 #include "init_db.hpp"
@@ -31,6 +32,7 @@ BotApp::BotApp(const app::Config& cfg)
       characters_(dao_, cat_),
       training_(dao_, cat_),
       equipment_(dao_, cat_),
+      artifacts_(dao_, cat_),
       tg_(cfg.botToken),
       bus_(tg_) {
     {
@@ -60,6 +62,7 @@ BotApp::BotApp(const app::Config& cfg)
     train::registerTraining(bus_, tg_, sessions_, characters_, training_, cat_);
     assets::registerAssets(bus_, tg_, characters_, cat_);
     inv::registerInventory(bus_, tg_, characters_, equipment_, cat_);
+    af::registerArtifacts(bus_, tg_, characters_, artifacts_, cat_);
 }
 
 void BotApp::run() {

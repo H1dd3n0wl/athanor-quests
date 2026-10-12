@@ -63,6 +63,8 @@ void CharacterService::fillSheet(model::CharacterSheet& sheet) const {
     sheet.skillIds = dao_.skillsOf(id);
     sheet.spellIds = dao_.spellsOf(id);
     sheet.artifactIds = dao_.artifactsOf(id);
+    for (const auto& [slotId, artifactId] : dao_.artifactSlotsOf(id))
+        sheet.artifactSlots.emplace(slotId, artifactId);
     sheet.horseIds = dao_.horsesOf(id);
     for (const auto& [classId, spent] : dao_.branchPointsOf(id))
         sheet.branchPoints.emplace(classId, spent);

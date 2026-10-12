@@ -173,7 +173,7 @@ void registerInventory(CommandBus& bus, TgBot::Bot& tg,
                              &cat](TgBot::CallbackQuery::Ptr query) {
         const std::int64_t chatId = CommandBus::chatIdOf(query);
         const std::string& data = query->data.value_or("");
-        const int slotId = std::stoi(data.substr(6));
+        const int slotId = std::stoi(data.substr(7));  // "iv:off:"
         auto sheet = chars.activeSheet(chatId);
         if (!sheet) {
             CommandBus::reply(tg, chatId,

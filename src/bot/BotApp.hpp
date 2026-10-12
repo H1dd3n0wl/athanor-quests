@@ -3,6 +3,7 @@
 #include "CommandBus.hpp"
 #include "Config.hpp"
 #include "SessionStore.hpp"
+#include "ArtifactService.hpp"
 #include "CharacterService.hpp"
 #include "EquipmentService.hpp"
 #include "TrainingService.hpp"
@@ -36,6 +37,7 @@ private:
     game::CharacterService characters_;
     game::TrainingService training_;
     game::EquipmentService equipment_;
+    game::ArtifactService artifacts_;
     TgBot::Bot tg_;
     SessionStore sessions_;
     CommandBus bus_;

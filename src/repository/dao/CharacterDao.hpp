@@ -63,6 +63,12 @@ public:
     void addArtifact(int characterId, int artifactId);
     void removeArtifact(int characterId, int artifactId);
     std::vector<int> artifactsOf(int characterId) const;
+    // Пары (slot_id, artifact_id) надетых артефактов (slot_id NOT NULL).
+    std::vector<std::pair<int, int>> artifactSlotsOf(int characterId) const;
+    // Ставит артефакт в слот / снимает (slot_id = NULL). Запись предполагает,
+    // что строка character_artifact уже существует (сначала addArtifact).
+    void equipArtifact(int characterId, int artifactId, int slotId);
+    void unequipArtifact(int characterId, int artifactId);
 
     // ---------- Лошади ----------
     void addHorse(int characterId, int horseId);

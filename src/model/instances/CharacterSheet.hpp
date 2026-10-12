@@ -22,7 +22,10 @@ struct CharacterSheet {
 
     std::vector<int> skillIds;
     std::vector<int> spellIds;
+    // Все артефакты, которыми владеет персонаж; надетые дополнительно
+    // перечислены в artifactSlots (слот NULL в character_artifact = не надет).
     std::vector<int> artifactIds;
+    std::map<int, int> artifactSlots;  // artifact_slot_id -> artifact_id
     std::vector<int> horseIds;
 
     // Круги магии среди изученных навыков (classId = Маг, тип Основной,

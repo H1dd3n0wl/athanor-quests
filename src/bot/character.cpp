@@ -236,7 +236,7 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
         const std::int64_t chatId = CommandBus::chatIdOf(query);
         const std::string& data = query->data.value_or("");
         createFromDraft(tg, sessions, dao, chars, cat, chatId,
-                        std::stoi(data.substr(8)));
+                        std::stoi(data.substr(9)));  // "nc:class:"
     });
 
     // Шаг диалога: начальный круг Мага.

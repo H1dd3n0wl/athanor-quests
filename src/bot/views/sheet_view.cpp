@@ -85,9 +85,30 @@ std::string sheetCard(const repository::Catalog& cat,
         << "): " << namesOf(cat.skills, cat.skillIdx, sheet.skillIds) << "\n";
     out << "Заклинания (" << sheet.spellIds.size()
         << "): " << namesOf(cat.spells, cat.spellIdx, sheet.spellIds) << "\n";
-    out << "Артефакты (" << sheet.artifactIds.size()
-        << "): " << namesOf(cat.artifacts, cat.artifactIdx, sheet.artifactIds)
-        << "\n";
+    // Артефакты: владеемые, у надетых указан слот.
+    out << "Артефакты (" << sheet.artifactIds.size() << "):";
+    if (sheet.artifactIds.empty()) {
+        out << " —\n";
+    } else {
+        for (const int id : sheet.artifactIds) {
+            const model::Artifact* artifact =
+                repository::byId(cat.artifacts, cat.artifactIdx, id);
+            out << " " << (artifact ? artifact->name : std::string("?"));
+            bool equipped = false;
+            for (const auto& [slotId, artifactId] : sheet.artifactSlots) {
+                if (artifactId != id) continue;
+                const model::ArtifactSlot* slot = repository::byId(
+                    cat.artifactSlots, cat.artifactSlotIdx, slotId);
+                out << " (слот: " << (slot ? slot->name : std::string("?"))
+                    << ")";
+                equipped = true;
+                break;
+            }
+            if (!equipped) out << " (не надет)";
+            out << ";";
+        }
+        out << "\n";
+    }
     out << "Лошади (" << sheet.horseIds.size()
         << "): " << namesOf(cat.horses, cat.horseIdx, sheet.horseIds);
     return out.str();

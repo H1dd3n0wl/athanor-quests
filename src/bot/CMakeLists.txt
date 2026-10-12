@@ -2,6 +2,7 @@
 set(BOT_SOURCES
     BotApp.cpp
     CommandBus.cpp
+    artifacts.cpp
     assets.cpp
     character.cpp
     inventory.cpp
