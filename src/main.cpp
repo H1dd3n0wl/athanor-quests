@@ -2,6 +2,7 @@
 #include "CatalogQuery.hpp"
 #include "CharacterService.hpp"
 #include "ClassRules.hpp"
+#include "EquipmentService.hpp"
 #include "TrainingService.hpp"
 #include "dao/Catalog.hpp"
 #include "dao/CharacterDao.hpp"
@@ -33,6 +34,7 @@ int main() {
         apply_migration(conn, cfg.migrationsDir + "/V2__game_state.sql");
         apply_migration(conn, cfg.migrationsDir + "/V3__character_ext.sql");
         apply_migration(conn, cfg.migrationsDir + "/V4__skill_training.sql");
+        apply_migration(conn, cfg.migrationsDir + "/V5__item_equipment.sql");
         load_prepared_data(conn, ATHANOR_CONFIG_PATH);
 
         // Этап 2: справочники полностью кэшируются в память.
@@ -137,6 +139,139 @@ int main() {
                       << (check.allowed() ? "успешно" : "отказ")
                       << ", цена " << check.cost.value_or(0) << " L, осталось "
                       << warriorSheet.character.legendariumAmount << " L\n";
+        }
+
+        // Этап 3.4: экипировка и Древнее мастерство. Слот берётся из типа
+        // шаблона; воин уже выучил «Древнее мастерство 1», поэтому
+        // Псевдонорские предметы Эпической редкости надеваются «с
+        // ограничениями», а Легендарные пока запрещены.
+        game::EquipmentService equipment(dao, cat);
+
+        const auto slotName = [&cat](int slotId) {
+            const model::EquipmentSlot* slot = repository::byId(
+                cat.equipmentSlots, cat.equipmentSlotIdx, slotId);
+            return slot ? slot->name : std::string("?");
+        };
+        const auto statusName = [](game::EquipStatus status) {
+            switch (status) {
+                case game::EquipStatus::Ok: return "Ok";
+                case game::EquipStatus::UnknownItem: return "UnknownItem";
+                case game::EquipStatus::NotEquipment: return "NotEquipment";
+                case game::EquipStatus::NoSlot: return "NoSlot";
+                case game::EquipStatus::UnknownSlot: return "UnknownSlot";
+                case game::EquipStatus::ForbiddenRarity:
+                    return "ForbiddenRarity";
+            }
+            return "?";
+        };
+
+        const int athanorId = cat.worlds.front().id;
+        int pseudonorId = athanorId;
+        for (const auto& world : cat.worlds)
+            if (world.name == "Псевдонор") pseudonorId = world.id;
+
+        // Экземпляры создаются в БД, затем лист перечитывается целиком:
+        // мутации инвентаря (дать/забрать предмет) вынесены в будущий
+        // InventoryService (Этап 4), здесь достаточно свежих данных из БД.
+        int swordInstanceId = 0;
+        int sword2InstanceId = 0;
+        int potionInstanceId = 0;
+        int epicInstanceId = 0;
+        int legendInstanceId = 0;
+        int weaponSlotId = 0;
+
+        // Атанорский меч: слот Weapon определяется по типу шаблона.
+        const auto sword = game::findItems(cat, "Меч (закаленный)",
+                                           {athanorId, 0});
+        if (!sword.empty())
+            swordInstanceId = dao.addItemInstance(warriorSheet.character.id,
+                                                  sword.front()->id);
+        const auto sword2 = game::findItems(cat, "Меч (серебряный)",
+                                            {athanorId, 0});
+        if (!sword2.empty())
+            sword2InstanceId = dao.addItemInstance(warriorSheet.character.id,
+                                                   sword2.front()->id);
+        // Зелье не является экипировкой (equipment_type_id NULL).
+        const auto potion = game::findItems(cat, "Зелье Невидимости",
+                                            {athanorId, 0});
+        if (!potion.empty())
+            potionInstanceId = dao.addItemInstance(warriorSheet.character.id,
+                                                   potion.front()->id);
+        // Псевдонорские мечи для гейтинга по редкости.
+        const auto epicSword = game::findItems(cat, "Меч (из зачарованного "
+                                                     "золота)",
+                                               {pseudonorId, 0});
+        if (!epicSword.empty())
+            epicInstanceId = dao.addItemInstance(warriorSheet.character.id,
+                                                 epicSword.front()->id);
+        const auto legendSword = game::findItems(cat, "Меч (из метеоритной "
+                                                      "стали)",
+                                                 {pseudonorId, 0});
+        if (!legendSword.empty())
+            legendInstanceId = dao.addItemInstance(warriorSheet.character.id,
+                                                   legendSword.front()->id);
+
+        warriorSheet = *characters.loadSheet(warriorSheet.character.id);
+
+        if (swordInstanceId != 0) {
+            const game::EquipResult r =
+                equipment.equip(warriorSheet, swordInstanceId);
+            weaponSlotId = r.slotId;
+            std::cout << "Надеваем «" << sword.front()->name << "»: "
+                      << statusName(r.status) << ", слот "
+                      << slotName(r.slotId) << ", надето слотов "
+                      << warriorSheet.equipment.size() << "\n";
+        }
+
+        // Второй меч того же слота заменяет первый; прежний остаётся
+        // в инвентаре.
+        if (sword2InstanceId != 0) {
+            const game::EquipResult r =
+                equipment.equip(warriorSheet, sword2InstanceId);
+            std::cout << "Надеваем «" << sword2.front()->name
+                      << "» (замена): " << statusName(r.status) << ", снят "
+                      << (r.replacedInstanceId ? "прежний предмет" : "ничего")
+                      << ", меч в инвентаре: "
+                      << (warriorSheet.findItem(swordInstanceId) != nullptr)
+                      << "\n";
+        }
+
+        if (potionInstanceId != 0) {
+            const game::EquipResult r =
+                equipment.checkEquip(warriorSheet, potionInstanceId);
+            std::cout << "Проверка «" << potion.front()->name << "»: "
+                      << statusName(r.status) << "\n";
+        }
+
+        std::cout << "Древнее мастерство воина: уровень "
+                  << equipment.ancientMasteryLevel(warriorSheet) << "\n";
+
+        // Эпическая редкость при DM1 надевается «с ограничениями»,
+        // Легендарная запрещена — нужен DM2.
+        if (epicInstanceId != 0) {
+            const game::EquipResult r =
+                equipment.equip(warriorSheet, epicInstanceId);
+            std::cout << "Надеваем «" << epicSword.front()->name
+                      << "» (Эпическая): " << statusName(r.status)
+                      << (r.restricted ? ", с ограничениями" : "") << "\n";
+        }
+
+        if (legendInstanceId != 0) {
+            const game::EquipResult r =
+                equipment.checkEquip(warriorSheet, legendInstanceId);
+            std::cout << "Проверка «" << legendSword.front()->name
+                      << "» (Легендарная): " << statusName(r.status)
+                      << ", нужно Древнее мастерство "
+                      << r.requiredMastery.value_or(0) << "\n";
+        }
+
+        // Снятие: предмет покидает слот, но остаётся в инвентаре.
+        if (weaponSlotId != 0 && equipment.unequip(warriorSheet,
+                                                   weaponSlotId)) {
+            std::cout << "Снятие из слота " << slotName(weaponSlotId)
+                      << ": надето слотов " << warriorSheet.equipment.size()
+                      << ", экземпляров в инвентаре "
+                      << warriorSheet.items.size() << "\n";
         }
 
         // Маг: пакет без круга (ждёт выбора), мана 0; заклинание требует
