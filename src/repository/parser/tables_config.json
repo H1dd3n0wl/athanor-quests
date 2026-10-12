@@ -71,6 +71,14 @@
                 "name"
             ]
         },
+        "equipment_type": {
+            "path": "../../database/prepared_data/",
+            "delimiter": ",",
+            "columns": [
+                "id",
+                "name"
+            ]
+        },
         "fraction": {
             "path": "../../database/prepared_data/",
             "delimiter": ",",
@@ -169,6 +177,7 @@
                 "cost",
                 "cost_status",
                 "rarity_id",
+                "equipment_type_id",
                 "description"
             ]
         },
@@ -361,7 +370,8 @@
                 "element",
                 "country",
                 "rarity",
-                "description"
+                "description",
+                "equipment_type"
             ]
         },
         "athanor_potions": {
@@ -444,7 +454,8 @@
                 "stone",
                 "country",
                 "rarity",
-                "description"
+                "description",
+                "equipment_type"
             ]
         },
         "pseudonor_skills": {

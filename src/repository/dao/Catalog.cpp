@@ -172,7 +172,7 @@ Catalog loadCatalog(pqxx::connection& conn) {
     {
         const pqxx::result rows = work.exec(
             "SELECT id, world_id, name, cost, cost_status, rarity_id, "
-            "description FROM item_template");
+            "equipment_type_id, description FROM item_template");
         cat.items.reserve(rows.size());
         for (const auto& r : rows) {
             model::ItemTemplate i;
@@ -182,6 +182,7 @@ Catalog loadCatalog(pqxx::connection& conn) {
             i.cost = opt_int(r, "cost");
             i.costStatus = txt(r, "cost_status");
             i.rarityId = r["rarity_id"].as<int>();
+            i.equipmentTypeId = opt_int(r, "equipment_type_id");
             i.description = txt(r, "description");
             cat.items.push_back(std::move(i));
         }

@@ -92,10 +92,12 @@ void ParserRegistry::load_athanor_items_parser() {
     auto fraction_table = loader_.get_table("fraction");
     auto item_element_table = loader_.get_table("item_element");
     auto item_fraction_table = loader_.get_table("item_fraction");
+    auto equipment_type_table = loader_.get_table("equipment_type");
 
     parsers_.push_back(std::make_unique<AthanorItemParser>(
         athanor_items_table, result_item_table, element_table, rarity_table,
-        fraction_table, item_element_table, item_fraction_table));
+        fraction_table, item_element_table, item_fraction_table,
+        equipment_type_table));
 }
 
 void ParserRegistry::load_athanor_potions_parser() {
@@ -173,11 +175,12 @@ void ParserRegistry::load_pseudonor_items_parser() {
     auto item_element_table = loader_.get_table("item_element");
     auto item_fraction_table = loader_.get_table("item_fraction");
     auto item_stone_table = loader_.get_table("item_stone");
+    auto equipment_type_table = loader_.get_table("equipment_type");
 
     parsers_.push_back(std::make_unique<PseudonorItemParser>(
         pseudonor_items_table, result_item_table, element_table, rarity_table,
         fraction_table, stone_table, item_element_table, item_fraction_table,
-        item_stone_table));
+        item_stone_table, equipment_type_table));
 }
 
 void ParserRegistry::load_pseudonor_skills_parser() {
