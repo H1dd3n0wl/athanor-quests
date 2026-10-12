@@ -19,6 +19,7 @@
 #include "templates/Spell.hpp"
 #include "templates/SpellType.hpp"
 #include "templates/Stone.hpp"
+#include "templates/TrainingPrice.hpp"
 #include "templates/World.hpp"
 
 #include <pqxx/pqxx>
@@ -71,6 +72,7 @@ struct Catalog {
     std::vector<model::Potion> potions;
     std::vector<model::Spell> spells;
     std::vector<model::Skill> skills;
+    std::vector<model::TrainingPrice> trainingPrices;
 
     // Индексы id -> позиция в соответствующем векторе.
     std::unordered_map<int, size_t> worldIdx;

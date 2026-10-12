@@ -1,4 +1,5 @@
 #include "handlers/PseudonorItemParser.hpp"
+#include "handlers/EquipmentTypeResolver.hpp"
 #include "utils/string_utils.hpp"
 
 PseudonorItemParser::PseudonorItemParser(
@@ -10,7 +11,8 @@ PseudonorItemParser::PseudonorItemParser(
     std::shared_ptr<CsvTable> stonesTable,
     std::shared_ptr<CsvTable> itemToElementTable,
     std::shared_ptr<CsvTable> itemToFractionTable,
-    std::shared_ptr<CsvTable> itemToStoneTable)
+    std::shared_ptr<CsvTable> itemToStoneTable,
+    std::shared_ptr<CsvTable> equipmentTypeTable)
     : CsvParser(std::move(pseudonorItemTable)),
       resultTable_(std::move(resultTable)),
       elementsTable_(std::move(elementsTable)),
@@ -19,7 +21,8 @@ PseudonorItemParser::PseudonorItemParser(
       stonesTable_(std::move(stonesTable)),
       itemToElementTable_(std::move(itemToElementTable)),
       itemToFractionTable_(std::move(itemToFractionTable)),
-      itemToStoneTable_(std::move(itemToStoneTable)) {}
+      itemToStoneTable_(std::move(itemToStoneTable)),
+      equipmentTypeTable_(std::move(equipmentTypeTable)) {}
 
 enum RowFields {
     NAME = 0,
@@ -28,7 +31,8 @@ enum RowFields {
     STONE = 3,
     COUNTRY = 4,
     RARITY = 5,
-    DESC = 6
+    DESC = 6,
+    EQUIPMENT_TYPE = 7
 };
 
 const std::string PSEUDONOR_WORLD_ID = "2";
@@ -99,10 +103,12 @@ void PseudonorItemParser::parseRow(const std::vector<std::string>& row) {
     }
 
     int rarity_id = rarityTable_->getOrCreateIdByName(rarity);
+    const std::string equipment_type_id =
+        resolveEquipmentTypeId(*equipmentTypeTable_, row[EQUIPMENT_TYPE]);
 
     resultTable_->appendRow({std::to_string(cur_id), PSEUDONOR_WORLD_ID, name,
                              cost, cost_status, std::to_string(rarity_id),
-                             desc});
+                             equipment_type_id, desc});
 }
 
 void PseudonorItemParser::parseArmor(const std::vector<std::string>& row) {
@@ -121,17 +127,21 @@ void PseudonorItemParser::parseArmor(const std::vector<std::string>& row) {
 
     helmet_row_copy[NAME] += " (Шлем)";
     helmet_row_copy[COST] = helmet_cost;
+    helmet_row_copy[EQUIPMENT_TYPE] = "Шлем";
     parseRow(helmet_row_copy);
 
     chest_row_copy[NAME] += " (Нагрудник)";
     chest_row_copy[COST] = chest_cost;
+    chest_row_copy[EQUIPMENT_TYPE] = "Нагрудник";
     parseRow(chest_row_copy);
 
     legs_row_copy[NAME] += " (Поножи)";
     legs_row_copy[COST] = legs_cost;
+    legs_row_copy[EQUIPMENT_TYPE] = "Поножи";
     parseRow(legs_row_copy);
 
     boots_row_copy[NAME] += " (Ботинки)";
     boots_row_copy[COST] = boots_cost;
+    boots_row_copy[EQUIPMENT_TYPE] = "Ботинки";
     parseRow(boots_row_copy);
 }

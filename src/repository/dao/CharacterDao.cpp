@@ -66,12 +66,15 @@ void CharacterDao::setActiveCharacter(int playerId,
 int CharacterDao::createCharacter(const model::Character& chr) {
     pqxx::work work(conn_);
     const pqxx::result created = exec_params(work, 
-        "INSERT INTO character (player_id, world_id, fraction_id, name, "
-        "level, exp, money, description) VALUES ($1, $2, $3, $4, $5, $6, $7, "
-        "$8) RETURNING id",
+        "INSERT INTO character (player_id, world_id, fraction_id, class_id, "
+        "name, level, exp, money_pp, money_cc, legendarium_amount, mana, "
+        "description) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, "
+        "$12) RETURNING id",
         chr.playerId, chr.worldId,
         chr.fractionId,  // пустой optional -> SQL NULL
-        chr.name, chr.level, chr.exp, chr.money, chr.description);
+        chr.classId,     // у новых персонажей задан (см. CharacterService)
+        chr.name, chr.level, chr.exp, chr.moneyPp, chr.moneyCc,
+        chr.legendariumAmount, chr.mana, chr.description);
     const int id = created[0][0].as<int>();
     work.commit();
     return id;
@@ -81,8 +84,9 @@ std::optional<model::Character>
 CharacterDao::getCharacter(int id) const {
     pqxx::nontransaction tx(conn_);
     const pqxx::result rows = exec_params(tx, 
-        "SELECT id, player_id, world_id, fraction_id, name, level, exp, "
-        "money, description FROM character WHERE id = $1",
+        "SELECT id, player_id, world_id, fraction_id, class_id, name, level, "
+        "exp, money_pp, money_cc, legendarium_amount, mana, description "
+        "FROM character WHERE id = $1",
         id);
     if (rows.empty()) return std::nullopt;
     const auto& r = rows[0];
@@ -92,10 +96,15 @@ CharacterDao::getCharacter(int id) const {
     chr.worldId = r["world_id"].as<int>();
     if (!r["fraction_id"].is_null())
         chr.fractionId = r["fraction_id"].as<int>();
+    if (!r["class_id"].is_null())
+        chr.classId = r["class_id"].as<int>();
     chr.name = r["name"].as<std::string>();
     chr.level = r["level"].as<int>();
     chr.exp = r["exp"].as<int>();
-    chr.money = r["money"].as<int>();
+    chr.moneyPp = r["money_pp"].as<int>();
+    chr.moneyCc = r["money_cc"].as<int>();
+    chr.legendariumAmount = r["legendarium_amount"].as<int>();
+    chr.mana = r["mana"].as<int>();
     chr.description = r["description"].as<std::string>();
     return chr;
 }
@@ -104,9 +113,9 @@ std::vector<model::Character>
 CharacterDao::charactersOf(int playerId) const {
     pqxx::nontransaction tx(conn_);
     const pqxx::result rows = exec_params(tx, 
-        "SELECT id, player_id, world_id, fraction_id, name, level, exp, "
-        "money, description FROM character WHERE player_id = $1 "
-        "ORDER BY id",
+        "SELECT id, player_id, world_id, fraction_id, class_id, name, level, "
+        "exp, money_pp, money_cc, legendarium_amount, mana, description "
+        "FROM character WHERE player_id = $1 ORDER BY id",
         playerId);
     std::vector<model::Character> out;
     out.reserve(rows.size());
@@ -117,10 +126,15 @@ CharacterDao::charactersOf(int playerId) const {
         chr.worldId = r["world_id"].as<int>();
         if (!r["fraction_id"].is_null())
             chr.fractionId = r["fraction_id"].as<int>();
+        if (!r["class_id"].is_null())
+            chr.classId = r["class_id"].as<int>();
         chr.name = r["name"].as<std::string>();
         chr.level = r["level"].as<int>();
         chr.exp = r["exp"].as<int>();
-        chr.money = r["money"].as<int>();
+        chr.moneyPp = r["money_pp"].as<int>();
+        chr.moneyCc = r["money_cc"].as<int>();
+        chr.legendariumAmount = r["legendarium_amount"].as<int>();
+        chr.mana = r["mana"].as<int>();
         chr.description = r["description"].as<std::string>();
         out.push_back(std::move(chr));
     }
@@ -137,12 +151,39 @@ void CharacterDao::setCharacterLocation(int id, int worldId,
     work.commit();
 }
 
-void CharacterDao::setCharacterStats(int id, int level, int exp, int money) {
+void CharacterDao::updateCharacter(const model::Character& chr) {
     pqxx::work work(conn_);
-    exec_params(work, "UPDATE character SET level = $2, exp = $3, money = $4 "
-                     "WHERE id = $1",
-                     id, level, exp, money);
+    exec_params(work, "UPDATE character SET level = $2, exp = $3, "
+                     "money_pp = $4, money_cc = $5, "
+                     "legendarium_amount = $6, mana = $7 WHERE id = $1",
+                     chr.id, chr.level, chr.exp, chr.moneyPp, chr.moneyCc,
+                     chr.legendariumAmount, chr.mana);
     work.commit();
+}
+
+void CharacterDao::addBranchPoints(int characterId, int classId, int delta) {
+    pqxx::work work(conn_);
+    exec_params(work, "INSERT INTO character_branch_points "
+                     "(character_id, class_id, spent) VALUES ($1, $2, $3) "
+                     "ON CONFLICT (character_id, class_id) "
+                     "DO UPDATE SET spent = character_branch_points.spent "
+                     "              + EXCLUDED.spent",
+                     characterId, classId, delta);
+    work.commit();
+}
+
+std::vector<std::pair<int, int>>
+CharacterDao::branchPointsOf(int characterId) const {
+    pqxx::nontransaction tx(conn_);
+    const pqxx::result rows = exec_params(tx, 
+        "SELECT class_id, spent FROM character_branch_points "
+        "WHERE character_id = $1 ORDER BY class_id",
+        characterId);
+    std::vector<std::pair<int, int>> out;
+    out.reserve(rows.size());
+    for (const auto& r : rows)
+        out.emplace_back(r[0].as<int>(), r[1].as<int>());
+    return out;
 }
 
 void CharacterDao::removeCharacter(int id) {

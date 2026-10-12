@@ -15,6 +15,7 @@
 #include "handlers/PseudonorSkillParser.hpp"
 #include "handlers/PseudonorSpellParser.hpp"
 #include "handlers/PseudonorStoneParser.hpp"
+#include "handlers/TrainingPriceParser.hpp"
 
 ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
     // Фракции парсятся первыми: парсеры существ и предметов ссылаются
@@ -36,6 +37,9 @@ ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
     load_pseudonor_items_parser();
     load_pseudonor_skills_parser();
     load_pseudonor_spells_parser();
+
+    // Цены обучения не зависят от прочих парсеров — порядок произвольный.
+    load_training_prices_parser();
 }
 
 void ParserRegistry::load_athanor_artifacts_parser() {
@@ -88,10 +92,12 @@ void ParserRegistry::load_athanor_items_parser() {
     auto fraction_table = loader_.get_table("fraction");
     auto item_element_table = loader_.get_table("item_element");
     auto item_fraction_table = loader_.get_table("item_fraction");
+    auto equipment_type_table = loader_.get_table("equipment_type");
 
     parsers_.push_back(std::make_unique<AthanorItemParser>(
         athanor_items_table, result_item_table, element_table, rarity_table,
-        fraction_table, item_element_table, item_fraction_table));
+        fraction_table, item_element_table, item_fraction_table,
+        equipment_type_table));
 }
 
 void ParserRegistry::load_athanor_potions_parser() {
@@ -169,11 +175,12 @@ void ParserRegistry::load_pseudonor_items_parser() {
     auto item_element_table = loader_.get_table("item_element");
     auto item_fraction_table = loader_.get_table("item_fraction");
     auto item_stone_table = loader_.get_table("item_stone");
+    auto equipment_type_table = loader_.get_table("equipment_type");
 
     parsers_.push_back(std::make_unique<PseudonorItemParser>(
         pseudonor_items_table, result_item_table, element_table, rarity_table,
         fraction_table, stone_table, item_element_table, item_fraction_table,
-        item_stone_table));
+        item_stone_table, equipment_type_table));
 }
 
 void ParserRegistry::load_pseudonor_skills_parser() {
@@ -200,6 +207,14 @@ void ParserRegistry::load_pseudonor_spells_parser() {
     parsers_.push_back(std::make_unique<PseudonorSpellParser>(
         pseudonor_spells_table, result_spell_table, type_table, element_table,
         spell_element_table));
+}
+
+void ParserRegistry::load_training_prices_parser() {
+    auto training_prices_table = loader_.get_table("training_prices");
+    auto result_training_price_table = loader_.get_table("training_price");
+
+    parsers_.push_back(std::make_unique<TrainingPriceParser>(
+        training_prices_table, result_training_price_table));
 }
 
 void ParserRegistry::load_pseudonor_stones_parser() {

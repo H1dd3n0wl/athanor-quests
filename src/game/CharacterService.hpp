@@ -1,0 +1,61 @@
+#pragma once
+
+#include "dao/Catalog.hpp"
+#include "dao/CharacterDao.hpp"
+#include "instances/CharacterSheet.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace game {
+
+// Создание и загрузка агрегата персонажа (CharacterSheet) поверх CharacterDao.
+// Лист собирается из игрового состояния (V2/V3-таблицы); справочные шаблоны
+// (классы, типы навыков) резолвятся из Catalog.
+class CharacterService {
+public:
+    CharacterService(repository::CharacterDao& dao,
+                     const repository::Catalog& cat);
+
+    // Создаёт персонажа: стартовый пакет класса (талант-основа + основы
+    // базовых навыков; у Мага — магический навык 1), списание 1 очка в
+    // родной ветке, уровень = 1. character.classId обязателен.
+    // Круг Мага здесь НЕ выдаётся: лист помечается pendingCircleChoice,
+    // выбор круга идёт отдельным шагом через grantSkillGm().
+    model::CharacterSheet createCharacter(const model::Character& character);
+
+    // Собирает лист по id персонажа; nullopt, если персонажа нет.
+    std::optional<model::CharacterSheet> loadSheet(int characterId) const;
+
+    std::vector<model::Character> charactersOf(int playerId) const;
+
+    // Делает персонажа активным у игрока и возвращает его лист.
+    std::optional<model::CharacterSheet> selectActive(int playerId,
+                                                      int characterId) const;
+
+    // Лист активного персонажа игрока (по telegram_id); nullopt, если
+    // активный персонаж не выбран или не существует.
+    std::optional<model::CharacterSheet> activeSheet(int64_t telegramId) const;
+
+    // Выдача навыка гейммастером: записывает навык в лист бесплатно и без
+    // очков прокачки (дополнительные навыки в любой момент + начальный круг
+    // Мага). Уровень не растёт. false — навык неизвестен или уже изучен.
+    bool grantSkillGm(model::CharacterSheet& sheet, int skillId);
+
+private:
+    // Дозагружает в лист инвентарь, экипировку, изученные сущности и
+    // потраченные очки по веткам.
+    void fillSheet(model::CharacterSheet& sheet) const;
+
+    // Уровень = сумма потраченных очков по веткам; пишет кэш в БД.
+    void recomputeLevel(model::CharacterSheet& sheet) const;
+
+    // Выдаёт стартовый пакет класса в БД, возвращает id выученных навыков.
+    std::vector<int> grantPackage(int characterId, int classId) const;
+
+    repository::CharacterDao& dao_;
+    const repository::Catalog& cat_;
+};
+
+}  // namespace game

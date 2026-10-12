@@ -48,9 +48,12 @@ void PseudonorSkillParser::parseRow(const std::vector<std::string>& row) {
 
     std::string cost_number = utils::extract_number(cost);
 
+    // Псевдонорские навыки цены в category/step не имеют: цена —
+    // Легендариум (legendarium_cost), а ступени у Древних нет.
+    const std::string EMPTY;
     resultTable_->appendRow({std::to_string(cur_id), PSEUDONOR_WORLD_ID, name,
                              class_result, std::to_string(type_id), cost_number,
-                             desc});
+                             EMPTY /* category */, EMPTY /* step */, desc});
 
     if (requirement == NO_REQUIREMENT) {
         return;
