@@ -1,6 +1,8 @@
 #pragma once
 
+#include "CommandBus.hpp"
 #include "Config.hpp"
+#include "SessionStore.hpp"
 #include "CharacterService.hpp"
 #include "EquipmentService.hpp"
 #include "TrainingService.hpp"
@@ -13,10 +15,10 @@
 
 namespace bot {
 
-// Точка сборки Telegram-бота: владеет соединением БД, справочником в RAM и
-// игровыми сервисами; регистрирует обработчики и крутит long polling.
-// Обработчики синхронные: соединение pqxx непотокобезопасно, а асинхронные
-// колбэки tgbot-cpp не используем.
+// Точка сборки Telegram-бота: владеет соединением БД, справочником в RAM,
+// игровыми сервисами, хранилищем сессий и шиной команд/колбэков; крутит long
+// polling. Обработчики синхронные: соединение pqxx непотокобезопасно, а
+// асинхронные колбэки tgbot-cpp не используем.
 class BotApp {
 public:
     explicit BotApp(const app::Config& cfg);
@@ -25,8 +27,7 @@ public:
     void run();
 
 private:
-    // Регистрация обработчиков команд/колбэков (расширяется по мере
-    // добавления функций бота).
+    // Регистрация обработчиков (команды, кнопки меню, колбэки).
     void registerHandlers();
 
     pqxx::connection conn_;
@@ -36,6 +37,8 @@ private:
     game::TrainingService training_;
     game::EquipmentService equipment_;
     TgBot::Bot tg_;
+    SessionStore sessions_;
+    CommandBus bus_;
 };
 
 }  // namespace bot

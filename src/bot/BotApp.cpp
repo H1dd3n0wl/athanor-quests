@@ -1,10 +1,21 @@
 #include "BotApp.hpp"
 
 #include "init_db.hpp"
+#include "keyboards.hpp"
 
 #include <iostream>
 
 namespace bot {
+
+namespace {
+
+// Тексты кнопок главного меню (дубль в keyboards.hpp — там разметка,
+// здесь — обработка нажатий).
+constexpr const char* kMenuWiki = "Справочник";
+constexpr const char* kMenuCharacter = "Персонаж";
+constexpr const char* kMenuInventory = "Инвентарь";
+
+}  // namespace
 
 BotApp::BotApp(const app::Config& cfg)
     : conn_(cfg.pgDsn),
@@ -14,7 +25,8 @@ BotApp::BotApp(const app::Config& cfg)
       characters_(dao_, cat_),
       training_(dao_, cat_),
       equipment_(dao_, cat_),
-      tg_(cfg.botToken) {
+      tg_(cfg.botToken),
+      bus_(tg_) {
     {
         pqxx::nontransaction tx(conn_);
         const bool schema_present =
@@ -47,12 +59,56 @@ void BotApp::run() {
 }
 
 void BotApp::registerHandlers() {
-    // Каркас (задача B2): стартовая заглушка.
-    tg_.getEvents().onCommand("start", [this](TgBot::Message::Ptr message) {
-        tg_.getApi().sendMessage(
-            message->chat->id,
-            "АтанорКвесты: справочник по мирам и трекер персонажа.\n"
-            "Меню и команды появятся на следующих шагах разработки.");
+    bus_.command("start", [this](TgBot::Message::Ptr message) {
+        Session& session = sessions_.forUser(message->chat->id);
+        session.screen = Screen::Main;
+        session.awaiting = Input::None;
+        tg_.getApi().sendMessage(message->chat->id,
+                                 "АтанорКвесты: справочник по мирам и трекер "
+                                 "персонажа.\n"
+                                 "Разделы — кнопками ниже, справочные "
+                                 "команды: /help.",
+                                 nullptr, nullptr, mainMenuKeyboard());
+    });
+
+    bus_.command("help", [this](TgBot::Message::Ptr message) {
+        CommandBus::reply(
+            tg_, message->chat->id,
+            "Справочник: умный поиск /search, ярлыки /item, /spell, /skill, "
+            "/creature, /fraction, /horse, /stone, /potion, /artifact.\n"
+            "Персонаж: /characters, /newchar, /character, /train.\n"
+            "Инвентарь: /inventory, /give, /artifacts, /wallet.");
+    });
+
+    // Текст без команды: либо кнопка главного меню, либо заглушка раздела
+    // (полноценные экраны появятся с задачами C/D/E).
+    bus_.onText([this](TgBot::Message::Ptr message) {
+        Session& session = sessions_.forUser(message->chat->id);
+        if (session.awaiting != Input::None) {
+            // Ожидание ввода (поиск, имя персонажа) наладят задачи C2/D1.
+            CommandBus::reply(tg_, message->chat->id,
+                              "Ожидание ввода ещё не подключено.");
+            return;
+        }
+        if (message->text == kMenuWiki) {
+            session.screen = Screen::Wiki;
+            CommandBus::reply(tg_, message->chat->id,
+                              "Справочник: /search — умный поиск, "
+                              "или команда-ярлык (см. /help).");
+        } else if (message->text == kMenuCharacter) {
+            session.screen = Screen::Character;
+            CommandBus::reply(tg_, message->chat->id,
+                              "Персонаж: /characters — список, "
+                              "/character — лист активного.");
+        } else if (message->text == kMenuInventory) {
+            session.screen = Screen::Inventory;
+            CommandBus::reply(tg_, message->chat->id,
+                              "Инвентарь: /inventory — содержимое, "
+                              "/artifacts — артефакты.");
+        } else {
+            CommandBus::reply(tg_, message->chat->id,
+                              "Не понял команду. Нажмите /help.");
+        }
     });
 }
 

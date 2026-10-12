@@ -1,6 +1,7 @@
 # bot — Telegram-слой поверх game (tgbot-cpp). Точка входа — src/main.cpp.
 set(BOT_SOURCES
     BotApp.cpp
+    CommandBus.cpp
 )
 
 add_library(botlib STATIC ${BOT_SOURCES})
