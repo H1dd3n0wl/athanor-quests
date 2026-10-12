@@ -1,0 +1,60 @@
+#pragma once
+
+#include "dao/Catalog.hpp"
+#include "instances/CharacterSheet.hpp"
+#include "templates/Skill.hpp"
+
+#include <optional>
+#include <string>
+
+namespace game {
+
+// Отношение ветки навыка к родному классу персонажа.
+enum class ClassRelation { Native, Foreign, Hostile };
+
+// Константы и производные правила классов/навыков из энциклопедии, общие
+// для CharacterService и TrainingService. Числовые id классов взяты из seed
+// (database/prepared_data/character_class.csv: 1 Воин, 2 Маг, 3 Технарь,
+// 4 Плут) — как и в остальных демонстрациях проекта.
+class ClassRules {
+public:
+    static constexpr int kWarrior = 1;
+    static constexpr int kMage = 2;
+    static constexpr int kTech = 3;
+    static constexpr int kRogue = 4;
+
+    // Вражда семейств: Технарь <-> Воин, Плут <-> Маг.
+    static ClassRelation relation(int nativeClassId, int skillClassId);
+
+    // Пул очков прокачки ветки: у Мага 15, у остальных 10.
+    static int pointPool(int skillClassId);
+
+    // Стоимость навыка в очках прокачки: «Основной» — 1, прочие — 0.
+    static int pointCost(int skillTypeId, int basicTypeId);
+
+    // Сдвиг категории по отношению и типу навыка (в родной ветке 0):
+    // базовый +1/+3, талант +2/+4, маг +1/+2 (чужой/враждебный).
+    static int categoryShift(const model::Skill& skill, ClassRelation relation,
+                             int fundamentalTypeId);
+
+    // Мана за использование заклинания круга level: 1/3/6/10/15.
+    static int spellManaCost(int level);
+
+    // Имя навыка, требуемого заклинанием стихии уровня level:
+    // в Атаноре — «N-ый круг магии <стихия>», в Псевдоноре —
+    // «Познание <стихия> N». nullopt, если стихия неизвестна.
+    static std::optional<std::string> spellRequirementName(
+        bool athanor, int level, const std::string& elementName);
+};
+
+// Круг магии: навык класса Маг типа «Основной» с именем «круг магии».
+bool isCircleSkill(const model::Skill& skill, const repository::Catalog& cat);
+
+// Пересчитывает circleIds листа и флаг pendingCircleChoice.
+void refreshCircles(model::CharacterSheet& sheet,
+                    const repository::Catalog& cat);
+
+// Кэш уровня = сумма потраченных очков по всем веткам (без записи в БД).
+void refreshLevel(model::CharacterSheet& sheet);
+
+}  // namespace game

@@ -1,4 +1,5 @@
 #include "CharacterService.hpp"
+#include "ClassRules.hpp"
 
 #include <stdexcept>
 #include <string>
@@ -25,14 +26,6 @@ CharacterService::CharacterService(repository::CharacterDao& dao,
                                    const repository::Catalog& cat)
     : dao_(dao), cat_(cat) {}
 
-bool CharacterService::isCircleSkill(const model::Skill& skill) const {
-    const model::CharacterClass* mage = byName(cat_.classes, "Маг");
-    const model::SkillType* basic = byName(cat_.skillTypes, "Основной");
-    if (!mage || !basic) return false;
-    return skill.classId == mage->id && skill.typeId == basic->id &&
-           skill.name.find("круг магии") != std::string::npos;
-}
-
 std::vector<int> CharacterService::grantPackage(int characterId,
                                                 int classId) const {
     // Стартовый пакет класса: талант-основа (Фундаментальный без предпосылок)
@@ -56,21 +49,9 @@ std::vector<int> CharacterService::grantPackage(int characterId,
     return granted;
 }
 
-void CharacterService::recomputeDerived(model::CharacterSheet& sheet) const {
-    sheet.circleIds.clear();
-    for (const int skillId : sheet.skillIds) {
-        const model::Skill* skill =
-            repository::byId(cat_.skills, cat_.skillIdx, skillId);
-        if (skill && isCircleSkill(*skill)) sheet.circleIds.push_back(skillId);
-    }
-    const model::CharacterClass* mage = byName(cat_.classes, "Маг");
-    sheet.pendingCircleChoice =
-        mage && sheet.character.classId == mage->id && sheet.circleIds.empty();
-}
-
 void CharacterService::recomputeLevel(model::CharacterSheet& sheet) const {
     // Уровень — производный кэш: сумма потраченных очков по всем веткам.
-    sheet.character.level = sheet.spentPoints();
+    refreshLevel(sheet);
     dao_.updateCharacter(sheet.character);
 }
 
@@ -85,7 +66,7 @@ void CharacterService::fillSheet(model::CharacterSheet& sheet) const {
     sheet.horseIds = dao_.horsesOf(id);
     for (const auto& [classId, spent] : dao_.branchPointsOf(id))
         sheet.branchPoints.emplace(classId, spent);
-    recomputeDerived(sheet);
+    refreshCircles(sheet, cat_);
 }
 
 model::CharacterSheet
@@ -104,7 +85,7 @@ CharacterService::createCharacter(const model::Character& character) {
     dao_.addBranchPoints(sheet.character.id, *character.classId, 1);
 
     recomputeLevel(sheet);    // уровень = сумма очков (1)
-    recomputeDerived(sheet);  // круги/мана + флаг выбора начального круга
+    refreshCircles(sheet, cat_);  // круги/мана + флаг выбора начального круга
     return sheet;
 }
 
@@ -117,7 +98,7 @@ bool CharacterService::grantSkillGm(model::CharacterSheet& sheet,
     dao_.learnSkill(sheet.character.id, skillId);
     sheet.skillIds.push_back(skillId);
     // Очков не тратит; пересчитывает круги/ману и снимает флаг выбора круга.
-    recomputeDerived(sheet);
+    refreshCircles(sheet, cat_);
     return true;
 }
 

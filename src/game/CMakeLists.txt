@@ -3,6 +3,7 @@
 set(GAME_SOURCES
     CatalogQuery.cpp
     CharacterService.cpp
+    ClassRules.cpp
     TrainingService.cpp
 )
 

@@ -48,13 +48,9 @@ private:
     // потраченные очки по веткам.
     void fillSheet(model::CharacterSheet& sheet) const;
 
-    // Пересчитывает круги магии (мана) и флаг pendingCircleChoice.
-    void recomputeDerived(model::CharacterSheet& sheet) const;
     // Уровень = сумма потраченных очков по веткам; пишет кэш в БД.
     void recomputeLevel(model::CharacterSheet& sheet) const;
 
-    // Круг магии: навык класса Маг типа «Основной» с именем «круг магии».
-    bool isCircleSkill(const model::Skill& skill) const;
     // Выдаёт стартовый пакет класса в БД, возвращает id выученных навыков.
     std::vector<int> grantPackage(int characterId, int classId) const;
 
