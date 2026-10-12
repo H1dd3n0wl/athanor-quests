@@ -1,5 +1,11 @@
-# model — домен игры. Сейчас header-only (templates/ + instances/).
-# Перевести в STATIC, когда появятся .cpp-реализации (CharacterSheet и т.п.).
-add_library(model INTERFACE)
+# model — домен игры: справочные шаблоны (templates/) и рантайм-сущности
+# (instances/). I/O нет. Стал STATIC после появления логики CharacterSheet.
+set(MODEL_SOURCES
+    instances/CharacterSheet.cpp
+)
 
-target_include_directories(model INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+add_library(model STATIC ${MODEL_SOURCES})
+
+target_include_directories(model PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+athanor_target_defaults(model)
