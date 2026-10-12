@@ -61,7 +61,7 @@ std::optional<std::pair<Wallet, int>> parseAmount(const std::string& arg) {
 
 }  // namespace
 
-void registerAssets(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
+void registerAssets(CommandBus& bus, TgBot::Bot& tg,
                     game::CharacterService& chars,
                     const repository::Catalog& cat) {
     // Выдача предмета без правил (только «шаблон существует»).

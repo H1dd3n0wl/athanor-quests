@@ -4,6 +4,7 @@ set(BOT_SOURCES
     CommandBus.cpp
     assets.cpp
     character.cpp
+    inventory.cpp
     training.cpp
     wiki.cpp
     views/catalog_views.cpp

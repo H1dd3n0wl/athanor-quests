@@ -99,10 +99,6 @@ std::vector<int> categoryIds(const game::GlobalSearch& found,
     return ids;
 }
 
-std::shared_ptr<TgBot::InlineKeyboardMarkup> emptyKeyboard() {
-    return std::make_shared<TgBot::InlineKeyboardMarkup>();
-}
-
 // Кнопка-строка: callback_data + текст (обрезка под лимит Telegram).
 std::shared_ptr<TgBot::InlineKeyboardButton> cbButton(
     const std::string& data, const std::string& text) {
@@ -199,9 +195,8 @@ void sendCategoryPage(TgBot::Bot& tg, SessionStore& sessions,
 }
 
 // Карточка записи по id последнего запроса.
-void sendCard(TgBot::Bot& tg, SessionStore& sessions,
-              const repository::Catalog& cat, std::int64_t chatId,
-              const std::string& code, int id) {
+void sendCard(TgBot::Bot& tg, const repository::Catalog& cat,
+              std::int64_t chatId, const std::string& code, int id) {
     // Результаты поиска не пересчитываются: карточка читает Catalog напрямую
     // по id (запись может быть не из последнего запроса — не страшно).
     std::string text;
@@ -286,7 +281,7 @@ void registerWiki(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
                  [&tg, &sessions, &cat](TgBot::CallbackQuery::Ptr query) {
                      const auto [code, id] =
                          splitData(query->data.value_or(""), 10);
-                     sendCard(tg, sessions, cat, CommandBus::chatIdOf(query),
+                     sendCard(tg, cat, CommandBus::chatIdOf(query),
                               code, static_cast<int>(id));
                  });
 

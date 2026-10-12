@@ -14,8 +14,8 @@ namespace bot::assets {
 // решения ГМ за столом; баланс не уходит в минус) и позже /give (выдача
 // предметов без проверок). Мутации — только через game-сервисы.
 
-// Регистрирует команду /wallet.
-void registerAssets(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
+// Регистрирует команду /wallet и /give.
+void registerAssets(CommandBus& bus, TgBot::Bot& tg,
                     game::CharacterService& chars,
                     const repository::Catalog& cat);
 
