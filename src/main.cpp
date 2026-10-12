@@ -1,5 +1,7 @@
 #include "Config.hpp"
 #include "CatalogQuery.hpp"
+#include "CharacterService.hpp"
+#include "TrainingService.hpp"
 #include "dao/Catalog.hpp"
 #include "dao/CharacterDao.hpp"
 #include "init_db.hpp"
@@ -52,6 +54,59 @@ int main() {
             std::cout << "  - " << item->name << " [" << world->name << ", "
                       << rarity->name << "]\n";
         }
+
+        // Этап 3: агрегат персонажа (CharacterSheet) и сервисы. Демонстрация
+        // идёт на временном персонаже: создаём, обучаем, затем удаляем, чтобы
+        // не засорять игровое состояние (остаётся лишь демо-игрок, он
+        // создаётся идемпотентно).
+        game::CharacterService characters(dao);
+        game::TrainingService training(dao, cat);
+
+        const int demoPlayerId = dao.findOrCreatePlayer(0, "Демо");
+        model::Character demo;
+        demo.playerId = demoPlayerId;
+        demo.worldId = cat.worlds.front().id;
+        demo.name = "Демо-персонаж";
+        demo.money = 100;
+
+        model::CharacterSheet sheet = characters.createCharacter(demo);
+        std::cout << "Лист «" << sheet.character.name << "»: деньги "
+                  << sheet.character.money << ", навыков "
+                  << sheet.skillIds.size() << "\n";
+
+        // Навык с непройденной предпосылкой — обучение отклоняется.
+        const auto gated = game::findSkills(cat, "Развитое владение мечом");
+        if (!gated.empty()) {
+            const game::TrainingCheck check =
+                training.checkSkill(sheet, gated.front()->id);
+            std::cout << "Проверка «" << gated.front()->name
+                      << "»: не хватает предпосылок — "
+                      << check.missingSkillIds.size() << "\n";
+        }
+
+        // Платный навык без предпосылок: цена списывается с листа.
+        const auto paid = game::findSkills(cat, "Физическая сила 1");
+        if (!paid.empty()) {
+            const game::TrainingCheck check =
+                training.trainSkill(sheet, paid.front()->id);
+            std::cout << "Обучение «" << paid.front()->name << "»: "
+                      << (check.allowed() ? "успешно" : "отказ")
+                      << ", осталось денег " << sheet.character.money << "\n";
+        }
+
+        // Заклинание: требований и цены нет, проверяется лишь факт обучения.
+        const auto spells = game::findSpells(cat, "Ударная волна");
+        if (!spells.empty()) {
+            const game::TrainingCheck check =
+                training.learnSpell(sheet, spells.front()->id);
+            std::cout << "Изучение «" << spells.front()->name << "»: "
+                      << (check.allowed() ? "успешно" : "отказ")
+                      << ", навыков " << sheet.skillIds.size() << ", заклинаний "
+                      << sheet.spellIds.size() << "\n";
+        }
+
+        dao.removeCharacter(sheet.character.id);
+
         // Явный сброс: буфер не должен зависеть от штатного завершения
         // процесса (на этой системе libpqxx.so падает в __cxa_finalize,
         // см. AGENTS.md).
