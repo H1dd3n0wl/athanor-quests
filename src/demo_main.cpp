@@ -25,15 +25,18 @@ int main() {
         // Этап 1: схема (справочники + игровое состояние) → данные.
         // V1 не идемпотентна (CREATE TABLE без IF NOT EXISTS), поэтому
         // применяем её только на пустой базе; V2/V3/V4 повторяемы.
+        // Применение вынесено за пределы nontransaction: pqxx не разрешает
+        // открывать work, пока живёт другой объект транзакции.
+        bool schema_present = false;
         {
             pqxx::nontransaction tx(conn);
-            const bool schema_present =
+            schema_present =
                 tx.exec("SELECT to_regclass('public.world') IS NOT NULL")[0][0]
                     .as<bool>();
-            if (!schema_present)
-                apply_migration(conn,
-                                cfg.migrationsDir + "/V1__initial_schema.sql");
         }
+        if (!schema_present)
+            apply_migration(conn,
+                            cfg.migrationsDir + "/V1__initial_schema.sql");
         apply_migration(conn, cfg.migrationsDir + "/V2__game_state.sql");
         apply_migration(conn, cfg.migrationsDir + "/V3__character_ext.sql");
         apply_migration(conn, cfg.migrationsDir + "/V4__skill_training.sql");

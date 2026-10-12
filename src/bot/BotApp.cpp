@@ -39,10 +39,15 @@ BotApp::BotApp(const app::Config& cfg)
       tg_(cfg.botToken),
       bus_(tg_) {
     {
-        pqxx::nontransaction tx(conn_);
-        const bool schema_present =
-            tx.exec("SELECT to_regclass('public.world') IS NOT NULL")[0][0]
-                .as<bool>();
+        // Применение V1 — вне блока nontransaction: pqxx не разрешает
+        // открывать work, пока живёт другой объект транзакции.
+        bool schema_present = false;
+        {
+            pqxx::nontransaction tx(conn_);
+            schema_present =
+                tx.exec("SELECT to_regclass('public.world') IS NOT NULL")[0][0]
+                    .as<bool>();
+        }
         if (!schema_present)
             apply_migration(conn_,
                             cfg.migrationsDir + "/V1__initial_schema.sql");
