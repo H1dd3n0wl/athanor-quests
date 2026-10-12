@@ -3,8 +3,6 @@
 #include <pqxx/pqxx>
 #include <string>
 
-void prepare_data();
-
 /// Выполняет SQL-файл миграции (только DDL) как один скрипт в транзакции.
 void apply_migration(pqxx::connection& conn, const std::string& filepath);
 

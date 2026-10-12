@@ -1,4 +1,6 @@
-#include "ParserRegistry.hpp"
+// Путь к tables_config.json (ATHANOR_CONFIG_PATH) приходит в load_prepared_data()
+// аргументом; сам слой парсеров (ParserRegistry) в загрузке prepared-данных не
+// участвует — он существует только как офлайн-туллинг для генерации CSV.
 
 #include "init_db.hpp"
 #include "nlohmann/json.hpp"
@@ -12,11 +14,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-
-void prepare_data() {
-    ParserRegistry registry;
-    registry.parse_all();
-}
 
 namespace {
 
