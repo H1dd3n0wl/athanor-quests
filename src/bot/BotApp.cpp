@@ -1,8 +1,10 @@
 #include "BotApp.hpp"
 
+#include "character.hpp"
 #include "init_db.hpp"
 #include "keyboards.hpp"
 #include "wiki.hpp"
+#include "views/sheet_view.hpp"
 
 #include <iostream>
 
@@ -51,6 +53,7 @@ BotApp::BotApp(const app::Config& cfg)
     registerHandlers();
     wiki::registerWiki(bus_, tg_, sessions_, cat_);
     wiki::registerAliases(bus_, tg_, sessions_, cat_);
+    chars::registerCharacter(bus_, tg_, sessions_, characters_, dao_, cat_);
 }
 
 void BotApp::run() {
@@ -92,8 +95,11 @@ void BotApp::registerHandlers() {
                                     message->text.value_or(""));
             return;
         }
+        if (session.awaiting == Input::CharName) {
+            chars::handleNameInput(tg_, sessions_, cat_, message);
+            return;
+        }
         if (session.awaiting != Input::None) {
-            // Ожидание ввода (имя персонажа) наладит задача D1.
             CommandBus::reply(tg_, message->chat->id,
                               "Ожидание ввода ещё не подключено.");
             return;
