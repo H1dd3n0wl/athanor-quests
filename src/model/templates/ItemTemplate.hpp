@@ -8,7 +8,8 @@
 namespace model {
 
 // Шаблон предмета: цена (NULL = не продаётся), редкость, стихии, страны
-// продажи (item_fraction), требуемые камни-ингредиенты (item_stone).
+// продажи (item_fraction), требуемые камни-ингредиенты (item_stone),
+// тип экипировки (NULL = предмет не является экипировкой).
 struct ItemTemplate {
     int id = 0;
     int worldId = 0;
@@ -16,6 +17,9 @@ struct ItemTemplate {
     std::optional<int> cost;
     std::string costStatus;
     int rarityId = 0;
+    // Тип экипировки (equipment_type: Helmet/Chest/Legs/Boots/Weapon/
+    // Shield/Other); слот надевания определяется по имени типа.
+    std::optional<int> equipmentTypeId;
     std::string description;
     std::vector<int> elementIds;
     std::vector<int> fractionIds;                    // где продаётся
