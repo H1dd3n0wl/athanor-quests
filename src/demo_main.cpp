@@ -1,4 +1,5 @@
 #include "Config.hpp"
+#include "ArtifactService.hpp"
 #include "CatalogQuery.hpp"
 #include "CharacterService.hpp"
 #include "ClassRules.hpp"
@@ -317,6 +318,126 @@ int main() {
                       << ", мана на каст "
                       << game::ClassRules::spellManaCost(spells.front()->level)
                       << "\n";
+        }
+
+        // Этап 4: бот-функции без Telegram — глобальный поиск, кошелёк,
+        // выдача предметов и артефакты. Всё работает поверх тех же
+        // сервисов, которые вызывает бот.
+        std::cout << "=== Этап 4: поиск, кошелёк, артефакты ===\n";
+
+        // Глобальный поиск: имя + описание по всем 9 категориям.
+        const game::GlobalSearch found = game::searchAll(cat, "клинок");
+        std::cout << "Глобальный поиск «клинок»: " << found.total()
+                  << " записей (предметов " << found.items.size()
+                  << ", навыков " << found.skills.size() << ", заклинаний "
+                  << found.spells.size() << ", существ "
+                  << found.creatures.size() << ")\n";
+
+        // Кошелёк: запись валюты без правил, но баланс не уходит в минус.
+        game::ArtifactService artifacts(dao, cat);
+        {
+            using Wallet = game::CharacterService::Wallet;
+            const int before = warriorSheet.character.moneyPp;
+            const auto plus = characters.adjustMoney(warriorSheet, Wallet::Pp,
+                                                     100);
+            const auto minus = characters.adjustMoney(
+                warriorSheet, Wallet::Pp,
+                -(warriorSheet.character.moneyPp + 50));
+            std::cout << "Кошелёк: " << before << " рр → +100 ("
+                      << (plus == game::CharacterService::WalletStatus::Ok
+                              ? "записано"
+                              : "отказ")
+                      << ") → " << warriorSheet.character.moneyPp
+                      << " рр, попытка -" << before + 150 << " ("
+                      << (minus ==
+                                  game::CharacterService::WalletStatus::Ok
+                              ? "записано"
+                              : "отказ: уход в минус")
+                      << "), итог " << warriorSheet.character.moneyPp
+                      << " рр\n";
+        }
+
+        // Выдача предмета: без правил, только существование шаблона.
+        {
+            const int givenId =
+                sword.empty() ? 0
+                              : characters.giveItem(warriorSheet,
+                                                    sword.front()->id);
+            const int unknownId = characters.giveItem(warriorSheet, 999999);
+            std::cout << "Выдача предмета: экз. #" << givenId
+                      << ", несуществующий шаблон → " << unknownId << "\n";
+        }
+
+        // Артефакты: выдача (не-дубликат) + правило слотов (слот шаблона,
+        // незанятость). Ищем два артефакта одного слота.
+        {
+            const auto artifactStatus = [](game::ArtifactStatus status) {
+                switch (status) {
+                    case game::ArtifactStatus::Ok: return "Ok";
+                    case game::ArtifactStatus::UnknownArtifact:
+                        return "UnknownArtifact";
+                    case game::ArtifactStatus::AlreadyOwned:
+                        return "AlreadyOwned";
+                    case game::ArtifactStatus::NotOwned: return "NotOwned";
+                    case game::ArtifactStatus::AlreadyEquipped:
+                        return "AlreadyEquipped";
+                    case game::ArtifactStatus::SlotTaken: return "SlotTaken";
+                    case game::ArtifactStatus::NotEquipped:
+                        return "NotEquipped";
+                }
+                return "?";
+            };
+
+            const model::Artifact* first = nullptr;
+            const model::Artifact* second = nullptr;
+            for (const model::Artifact& artifact : cat.artifacts) {
+                if (!first) {
+                    first = &artifact;
+                } else if (artifact.slotId == first->slotId) {
+                    second = &artifact;
+                    break;
+                }
+            }
+            if (first && second) {
+                std::cout << "Артефакт «" << first->name << "» (слот "
+                          << slotName(first->slotId) << "): выдача "
+                          << artifactStatus(
+                                 artifacts.give(warriorSheet, first->id))
+                          << ", повторная выдача "
+                          << artifactStatus(
+                                 artifacts.give(warriorSheet, first->id))
+                          << ", надевание "
+                          << artifactStatus(
+                                 artifacts.equip(warriorSheet, first->id))
+                          << "\n";
+                std::cout << "Артефакт «" << second->name << "» (тот же "
+                          << "слот): выдача "
+                          << artifactStatus(
+                                 artifacts.give(warriorSheet, second->id))
+                          << ", надевание в занятый слот "
+                          << artifactStatus(
+                                 artifacts.equip(warriorSheet, second->id))
+                          << ", снятие первого "
+                          << artifactStatus(
+                                 artifacts.unequip(warriorSheet, first->id))
+                          << ", надевание второго "
+                          << artifactStatus(
+                                 artifacts.equip(warriorSheet, second->id))
+                          << "\n";
+                std::cout << "Надетых артефактов в листе: "
+                          << warriorSheet.artifactSlots.size() << "\n";
+            }
+
+            // Невыданный артефакт надеть нельзя.
+            for (const model::Artifact& artifact : cat.artifacts) {
+                if (warriorSheet.hasArtifact(artifact.id)) continue;
+                std::cout << "Невыданный артефакт «" << artifact.name
+                          << "»: надевание "
+                          << artifactStatus(
+                                 artifacts.equip(warriorSheet, artifact.id))
+                          << "\n";
+                break;
+            }
         }
 
         dao.removeCharacter(warriorSheet.character.id);
