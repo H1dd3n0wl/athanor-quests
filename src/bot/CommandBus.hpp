@@ -38,6 +38,9 @@ public:
     static void reply(TgBot::Bot& tg, std::int64_t chatId,
                       const std::string& text);
 
+    // chat-id сообщения колбэка (может быть недоступным) или 0.
+    static std::int64_t chatIdOf(const TgBot::CallbackQuery::Ptr& query);
+
 private:
     TgBot::Bot& tg_;
     std::unordered_map<std::string, MessageHandler> commands_;

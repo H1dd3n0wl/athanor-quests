@@ -31,6 +31,11 @@ struct Session {
     std::string newCharName;
     int newCharWorldId = 0;
     int newCharClassId = 0;
+
+    // Последний поисковый запрос вики-браузера: состояние колбэков
+    // «показать страницу/карточку» пересчитывается из него, а не хранит
+    // указатели на Catalog.
+    std::string lastQuery;
 };
 
 // Хранилище сессий по telegram_id. Один бот — один процесс, mutex не нужен

@@ -39,5 +39,22 @@ std::string artifactCard(const repository::Catalog& cat,
 // Строка списка результатов: «id. Название [Мир, Редкость]».
 std::string itemLine(const repository::Catalog& cat,
                      const model::ItemTemplate& item);
+std::string skillLine(const repository::Catalog& cat, const model::Skill& skill);
+std::string spellLine(const repository::Catalog& cat, const model::Spell& spell);
+std::string creatureLine(const repository::Catalog& cat,
+                         const model::Creature& creature);
+std::string fractionLine(const repository::Catalog& cat,
+                         const model::Fraction& fraction);
+std::string horseLine(const repository::Catalog& cat, const model::Horse& horse);
+std::string stoneLine(const repository::Catalog& cat, const model::Stone& stone);
+std::string potionLine(const repository::Catalog& cat,
+                       const model::Potion& potion);
+std::string artifactLine(const repository::Catalog& cat,
+                         const model::Artifact& artifact);
+
+// Имя мира/редкости по id («—», если записи нет) — переиспользуется
+// другими view.
+std::string worldName(const repository::Catalog& cat, int worldId);
+std::string rarityName(const repository::Catalog& cat, int rarityId);
 
 }  // namespace bot::views

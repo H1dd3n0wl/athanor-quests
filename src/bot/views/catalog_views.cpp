@@ -9,17 +9,6 @@ namespace {
 // Имя мира/редкости/класса по id; "—" при отсутствии записи.
 std::string nameOf(const std::string* name) { return name ? *name : "—"; }
 
-std::string worldName(const repository::Catalog& cat, int worldId) {
-    const model::World* w = repository::byId(cat.worlds, cat.worldIdx, worldId);
-    return nameOf(w ? &w->name : nullptr);
-}
-
-std::string rarityName(const repository::Catalog& cat, int rarityId) {
-    const model::Rarity* r =
-        repository::byId(cat.rarities, cat.rarityIdx, rarityId);
-    return nameOf(r ? &r->name : nullptr);
-}
-
 // Имена элементов по id через запятую; пустой вектор → "—".
 std::string elementsLine(const repository::Catalog& cat,
                          const std::vector<int>& ids) {
@@ -64,6 +53,17 @@ std::string truncate(const std::string& text, std::size_t limit) {
     // Лимит Telegram — 4096; оставляем запас на служебный текст.
     if (text.size() <= limit) return text;
     return text.substr(0, limit - 1) + "…";
+}
+
+std::string worldName(const repository::Catalog& cat, int worldId) {
+    const model::World* w = repository::byId(cat.worlds, cat.worldIdx, worldId);
+    return nameOf(w ? &w->name : nullptr);
+}
+
+std::string rarityName(const repository::Catalog& cat, int rarityId) {
+    const model::Rarity* r =
+        repository::byId(cat.rarities, cat.rarityIdx, rarityId);
+    return nameOf(r ? &r->name : nullptr);
 }
 
 std::string itemCard(const repository::Catalog& cat,
@@ -224,6 +224,60 @@ std::string itemLine(const repository::Catalog& cat,
     return std::to_string(item.id) + ". " + item.name + " [" +
            worldName(cat, item.worldId) + ", " +
            rarityName(cat, item.rarityId) + "]";
+}
+
+std::string skillLine(const repository::Catalog& cat,
+                      const model::Skill& skill) {
+    return std::to_string(skill.id) + ". " + skill.name + " [" +
+           worldName(cat, skill.worldId) + "]";
+}
+
+std::string spellLine(const repository::Catalog& cat,
+                      const model::Spell& spell) {
+    return std::to_string(spell.id) + ". " + spell.name + " [" +
+           worldName(cat, spell.worldId) + ", ур. " +
+           std::to_string(spell.level) + "]";
+}
+
+std::string creatureLine(const repository::Catalog& cat,
+                         const model::Creature& creature) {
+    return std::to_string(creature.id) + ". " + creature.name + " [" +
+           worldName(cat, creature.worldId) + ", ур. " +
+           std::to_string(creature.level) + "]";
+}
+
+std::string fractionLine(const repository::Catalog& cat,
+                         const model::Fraction& fraction) {
+    return std::to_string(fraction.id) + ". " + fraction.name + " [" +
+           worldName(cat, fraction.worldId) + ", " + fraction.race + "]";
+}
+
+std::string horseLine(const repository::Catalog& cat,
+                      const model::Horse& horse) {
+    return std::to_string(horse.id) + ". " + horse.name + " [" +
+           worldName(cat, horse.worldId) + ", " +
+           rarityName(cat, horse.rarityId) + "]";
+}
+
+std::string stoneLine(const repository::Catalog& cat,
+                      const model::Stone& stone) {
+    return std::to_string(stone.id) + ". " + stone.name + " [" +
+           rarityName(cat, stone.rarityId) + "]";
+}
+
+std::string potionLine(const repository::Catalog& cat,
+                       const model::Potion& potion) {
+    return std::to_string(potion.id) + ". " + potion.name + " [" +
+           worldName(cat, potion.worldId) + "]";
+}
+
+std::string artifactLine(const repository::Catalog& cat,
+                         const model::Artifact& artifact) {
+    const model::ArtifactSlot* slot =
+        repository::byId(cat.artifactSlots, cat.artifactSlotIdx,
+                         artifact.slotId);
+    return std::to_string(artifact.id) + ". " + artifact.name + " [" +
+           (slot ? slot->name : std::string("?")) + "]";
 }
 
 }  // namespace bot::views

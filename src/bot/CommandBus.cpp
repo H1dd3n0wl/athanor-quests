@@ -23,10 +23,8 @@ std::string commandName(const std::string& text) {
 
 }  // namespace
 
-namespace {
-
 // chat-id сообщения, до которого дотянулся колбэк (может быть недоступным).
-std::int64_t chatIdOf(const TgBot::CallbackQuery::Ptr& query) {
+std::int64_t CommandBus::chatIdOf(const TgBot::CallbackQuery::Ptr& query) {
     if (!query->message) return 0;
     return std::visit(
         [](const auto& msg) -> std::int64_t {
@@ -34,8 +32,6 @@ std::int64_t chatIdOf(const TgBot::CallbackQuery::Ptr& query) {
         },
         query->message->value);
 }
-
-}  // namespace
 
 CommandBus::CommandBus(TgBot::Bot& tg) : tg_(tg) {
     tg_.getEvents().onAnyMessage([this](TgBot::Message::Ptr message) {

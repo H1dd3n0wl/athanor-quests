@@ -2,6 +2,7 @@
 
 #include "init_db.hpp"
 #include "keyboards.hpp"
+#include "wiki.hpp"
 
 #include <iostream>
 
@@ -48,6 +49,7 @@ BotApp::BotApp(const app::Config& cfg)
               << cat_.spells.size() << " заклинаний.\n";
 
     registerHandlers();
+    wiki::registerWiki(bus_, tg_, sessions_, cat_);
 }
 
 void BotApp::run() {
@@ -84,8 +86,13 @@ void BotApp::registerHandlers() {
     // (полноценные экраны появятся с задачами C/D/E).
     bus_.onText([this](TgBot::Message::Ptr message) {
         Session& session = sessions_.forUser(message->chat->id);
+        if (session.awaiting == Input::SearchQuery) {
+            wiki::showSearchResults(tg_, sessions_, cat_, message->chat->id,
+                                    message->text.value_or(""));
+            return;
+        }
         if (session.awaiting != Input::None) {
-            // Ожидание ввода (поиск, имя персонажа) наладят задачи C2/D1.
+            // Ожидание ввода (имя персонажа) наладит задача D1.
             CommandBus::reply(tg_, message->chat->id,
                               "Ожидание ввода ещё не подключено.");
             return;
