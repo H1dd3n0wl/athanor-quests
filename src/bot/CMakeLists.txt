@@ -2,6 +2,8 @@
 set(BOT_SOURCES
     BotApp.cpp
     CommandBus.cpp
+    views/catalog_views.cpp
+    views/sheet_view.cpp
 )
 
 add_library(botlib STATIC ${BOT_SOURCES})
