@@ -1,6 +1,7 @@
 #include "Config.hpp"
 #include "CatalogQuery.hpp"
 #include "CharacterService.hpp"
+#include "ClassRules.hpp"
 #include "TrainingService.hpp"
 #include "dao/Catalog.hpp"
 #include "dao/CharacterDao.hpp"
@@ -19,7 +20,7 @@ int main() {
 
         // Этап 1: схема (справочники + игровое состояние) → данные.
         // V1 не идемпотентна (CREATE TABLE без IF NOT EXISTS), поэтому
-        // применяем её только на пустой базе; V2/V3 повторяемы.
+        // применяем её только на пустой базе; V2/V3/V4 повторяемы.
         {
             pqxx::nontransaction tx(conn);
             const bool schema_present =
@@ -31,6 +32,7 @@ int main() {
         }
         apply_migration(conn, cfg.migrationsDir + "/V2__game_state.sql");
         apply_migration(conn, cfg.migrationsDir + "/V3__character_ext.sql");
+        apply_migration(conn, cfg.migrationsDir + "/V4__skill_training.sql");
         load_prepared_data(conn, ATHANOR_CONFIG_PATH);
 
         // Этап 2: справочники полностью кэшируются в память.
@@ -77,7 +79,8 @@ int main() {
         warrior.worldId = cat.worlds.front().id;
         warrior.classId = 1;  // 1=Воин (database/prepared_data/character_class.csv)
         warrior.name = "Демо-воин";
-        warrior.moneyPp = 100;
+        warrior.moneyPp = 500;         // рр — атанорские цены
+        warrior.moneyCc = 200;         // сс — атанорский навык из Псевдонора
         warrior.legendariumAmount = 5;  // L — оплата псевдонорских навыков
 
         model::CharacterSheet warriorSheet = characters.createCharacter(warrior);
@@ -88,16 +91,56 @@ int main() {
                   << warriorSheet.skillIds.size() << ", деньги "
                   << warriorSheet.character.moneyPp << " рр\n";
 
-        // GM-выдача дополнительного навыка: бесплатно и без очков, уровень
-        // не растёт.
-        const auto extra = game::findSkills(cat, "Дальнострел");
-        if (!extra.empty() &&
-            characters.grantSkillGm(warriorSheet, extra.front()->id)) {
-            std::cout << "GM выдал «" << extra.front()->name << "»: уровень "
-                      << warriorSheet.character.level << " (без очков)\n";
+        // Невыученная предпосылка — обучение отклоняется.
+        const auto gated = game::findSkills(cat, "Развитое владение мечом");
+        if (!gated.empty()) {
+            const game::TrainingCheck check =
+                training.checkSkill(warriorSheet, gated.front()->id);
+            std::cout << "Проверка «" << gated.front()->name
+                      << "»: не хватает предпосылок — "
+                      << check.missingSkillIds.size() << "\n";
         }
 
-        // Маг: пакет без круга (ждёт выбора), мана 0; круг — тем же GM-путём.
+        // Родной талант (Фундаментальный): цена по training_price, 0 очков.
+        const auto talent = game::findSkills(cat, "Развитое воинство");
+        if (!talent.empty()) {
+            const game::TrainingCheck check =
+                training.trainSkill(warriorSheet, talent.front()->id);
+            std::cout << "Обучение «" << talent.front()->name << "»: "
+                      << (check.allowed() ? "успешно" : "отказ")
+                      << ", категория " << check.effectiveCategory.value_or(0)
+                      << ", цена " << check.cost.value_or(0) << " "
+                      << (check.currency == game::Currency::Pp ? "рр" : "?")
+                      << ", очков " << check.pointCost.value_or(0)
+                      << ", денег " << warriorSheet.character.moneyPp << " рр\n";
+        }
+
+        // Родной базовый навык: 1 очко прокачки, уровень растёт.
+        if (!gated.empty()) {
+            const game::TrainingCheck check =
+                training.trainSkill(warriorSheet, gated.front()->id);
+            std::cout << "Обучение «" << gated.front()->name << "»: "
+                      << (check.allowed() ? "успешно" : "отказ")
+                      << ", категория " << check.effectiveCategory.value_or(0)
+                      << ", цена " << check.cost.value_or(0) << " рр, очков "
+                      << check.pointCost.value_or(0) << ", уровень "
+                      << warriorSheet.character.level << ", денег "
+                      << warriorSheet.character.moneyPp << " рр\n";
+        }
+
+        // Псевдонорский платный навык: цена (L) списывается из Легендариума.
+        const auto paid = game::findSkills(cat, "Древнее мастерство 1");
+        if (!paid.empty()) {
+            const game::TrainingCheck check =
+                training.trainSkill(warriorSheet, paid.front()->id);
+            std::cout << "Обучение «" << paid.front()->name << "»: "
+                      << (check.allowed() ? "успешно" : "отказ")
+                      << ", цена " << check.cost.value_or(0) << " L, осталось "
+                      << warriorSheet.character.legendariumAmount << " L\n";
+        }
+
+        // Маг: пакет без круга (ждёт выбора), мана 0; заклинание требует
+        // выученного круга соответствующей стихии.
         model::Character mage;
         mage.playerId = demoPlayerId;
         mage.worldId = cat.worlds.front().id;
@@ -111,6 +154,15 @@ int main() {
                   << mageSheet.character.mana << "/" << mageSheet.maxMana()
                   << "\n";
 
+        const auto spells = game::findSpells(cat, "Ударная волна");
+        if (!spells.empty()) {
+            const game::TrainingCheck before =
+                training.checkSpell(mageSheet, spells.front()->id);
+            std::cout << "Проверка «" << spells.front()->name
+                      << "» без круга: не хватает — "
+                      << before.missingSkillIds.size() << "\n";
+        }
+
         const auto circle = game::findSkills(cat, "1-ый круг магии Воздуха");
         if (!circle.empty() &&
             characters.grantSkillGm(mageSheet, circle.front()->id)) {
@@ -121,37 +173,15 @@ int main() {
                       << mageSheet.maxMana() << "\n";
         }
 
-        // Навык с непройденной предпосылкой — обучение отклоняется.
-        const auto gated = game::findSkills(cat, "Развитое владение мечом");
-        if (!gated.empty()) {
-            const game::TrainingCheck check =
-                training.checkSkill(warriorSheet, gated.front()->id);
-            std::cout << "Проверка «" << gated.front()->name
-                      << "»: не хватает предпосылок — "
-                      << check.missingSkillIds.size() << "\n";
-        }
-
-        // Псевдонорский платный навык: цена списывается из Легендариума (L).
-        // (Атанорские цены появятся в 3.2 — таблица training_price.)
-        const auto paid = game::findSkills(cat, "Физическая сила 1");
-        if (!paid.empty()) {
-            const game::TrainingCheck check =
-                training.trainSkill(warriorSheet, paid.front()->id);
-            std::cout << "Обучение «" << paid.front()->name << "»: "
-                      << (check.allowed() ? "успешно" : "отказ")
-                      << ", осталось Легендариума "
-                      << warriorSheet.character.legendariumAmount << " L\n";
-        }
-
-        // Заклинание: требований и цены нет, проверяется лишь факт обучения.
-        const auto spells = game::findSpells(cat, "Ударная волна");
         if (!spells.empty()) {
             const game::TrainingCheck check =
                 training.learnSpell(mageSheet, spells.front()->id);
             std::cout << "Изучение «" << spells.front()->name << "»: "
                       << (check.allowed() ? "успешно" : "отказ")
-                      << ", навыков " << mageSheet.skillIds.size()
-                      << ", заклинаний " << mageSheet.spellIds.size() << "\n";
+                      << ", заклинаний " << mageSheet.spellIds.size()
+                      << ", мана на каст "
+                      << game::ClassRules::spellManaCost(spells.front()->level)
+                      << "\n";
         }
 
         dao.removeCharacter(warriorSheet.character.id);
