@@ -1,7 +1,7 @@
 #include "Config.hpp"
 #include "BotApp.hpp"
+#include "utils/logger.hpp"
 
-#include <iostream>
 #include <stdexcept>
 
 int main() {
@@ -20,7 +20,11 @@ int main() {
         app.run();
         return 0;
     } catch (const std::exception& e) {
-        std::cerr << "Фатальная ошибка: " << e.what() << "\n";
+        utils::log_error(std::string("Фатальная ошибка: ") + e.what());
+        return 1;
+    } catch (...) {
+        // Не std-исключение — процесс всё равно завершаем корректно.
+        utils::log_error("Фатальная ошибка (не std-исключение)");
         return 1;
     }
 }

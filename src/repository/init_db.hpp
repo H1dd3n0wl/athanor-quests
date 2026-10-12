@@ -3,6 +3,12 @@
 #include <pqxx/pqxx>
 #include <string>
 
+/// Открывает соединение, превращая pqxx-ошибки в понятный runtime_error
+/// (недоступная БД, неверный DSN) с подсказкой про ATHANOR_PG_DSN.
+/// Вызывается из main/demo — там верхний catch печатает текст и завершает
+/// процесс с кодом 1.
+pqxx::connection connect_or_throw(const std::string& dsn);
+
 /// Выполняет SQL-файл миграции (только DDL) как один скрипт в транзакции.
 void apply_migration(pqxx::connection& conn, const std::string& filepath);
 

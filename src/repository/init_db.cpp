@@ -15,6 +15,18 @@
 #include <string>
 #include <vector>
 
+pqxx::connection connect_or_throw(const std::string& dsn) {
+    try {
+        return pqxx::connection(dsn);
+    } catch (const std::exception& e) {
+        // Текст pqxx технический — даём контекст: что не так и куда смотреть.
+        throw std::runtime_error(
+            std::string("не удалось подключиться к PostgreSQL (проверьте "
+                        "ATHANOR_PG_DSN и доступность сервера): ") +
+            e.what());
+    }
+}
+
 namespace {
 
 /// Загружает CSV-файл в таблицу через COPY ... FROM STDIN (pqxx::stream_to).

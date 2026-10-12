@@ -9,9 +9,11 @@
 #include "training.hpp"
 #include "wiki.hpp"
 #include "views/sheet_view.hpp"
+#include "utils/logger.hpp"
 
 #include <csignal>
 #include <iostream>
+#include <string>
 
 namespace bot {
 
@@ -26,7 +28,7 @@ constexpr const char* kMenuInventory = "Инвентарь";
 }  // namespace
 
 BotApp::BotApp(const app::Config& cfg)
-    : conn_(cfg.pgDsn),
+    : conn_(connect_or_throw(cfg.pgDsn)),
       // Схема: V1 только на пустой базе (не идемпотентна), V2–V5 повторяемы.
       // Пайплайн prepared-данных боту не нужен: он работает с готовой БД.
       dao_(conn_),
@@ -76,7 +78,7 @@ void BotApp::run() {
     // одиночный сбой не убивает бота.
     longPoll.startLoop(
         [](const std::exception& e) {
-            std::cerr << "Ошибка long polling: " << e.what() << "\n";
+            utils::log_error(std::string("Ошибка long polling: ") + e.what());
         },
         {SIGINT, SIGTERM});
     std::cout << "Остановлено.\n";
