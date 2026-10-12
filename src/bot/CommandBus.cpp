@@ -1,9 +1,11 @@
 #include "CommandBus.hpp"
 
+#include "utils/logger.hpp"
+
 #include <cstdint>
 #include <exception>
+#include <string>
 #include <variant>
-#include <iostream>
 
 namespace bot {
 
@@ -44,15 +46,15 @@ CommandBus::CommandBus(TgBot::Bot& tg) : tg_(tg) {
                     try {
                         it->second(message);
                     } catch (const std::exception& e) {
-                        std::cerr << "Команда /" << name << " упала: "
-                                  << e.what() << "\n";
+                        utils::log_error("Команда /" + name +
+                                         " упала: " + e.what());
                         reply(tg_, message->chat->id,
                               "Что-то пошло не так. Попробуйте ещё раз.");
                     } catch (...) {
                         // Не std-исключение — пользователю всё равно даём
                         // понятный ответ, бот не падает.
-                        std::cerr << "Команда /" << name
-                                  << " упала (не std-исключение)\n";
+                        utils::log_error("Команда /" + name +
+                                         " упала (не std-исключение)");
                         reply(tg_, message->chat->id,
                               "Что-то пошло не так. Попробуйте ещё раз.");
                     }
@@ -63,13 +65,13 @@ CommandBus::CommandBus(TgBot::Bot& tg) : tg_(tg) {
                 try {
                     textHandler_(message);
                 } catch (const std::exception& e) {
-                    std::cerr << "Текстовый обработчик упал: " << e.what()
-                              << "\n";
+                    utils::log_error(std::string("Текстовый обработчик упал: ") +
+                                     e.what());
                     reply(tg_, message->chat->id,
                           "Что-то пошло не так. Попробуйте ещё раз.");
                 } catch (...) {
-                    std::cerr << "Текстовый обработчик упал "
-                              << "(не std-исключение)\n";
+                    utils::log_error(
+                        "Текстовый обработчик упал (не std-исключение)");
                     reply(tg_, message->chat->id,
                           "Что-то пошло не так. Попробуйте ещё раз.");
                 }
@@ -82,7 +84,8 @@ CommandBus::CommandBus(TgBot::Bot& tg) : tg_(tg) {
         try {
             tg_.getApi().answerCallbackQuery(query->id);
         } catch (const std::exception& e) {
-            std::cerr << "answerCallbackQuery упал: " << e.what() << "\n";
+            utils::log_error(std::string("answerCallbackQuery упал: ") +
+                             e.what());
         }
         const std::string& data = query->data.value_or("");
         for (const auto& [prefix, handler] : callbacks_) {
@@ -90,14 +93,14 @@ CommandBus::CommandBus(TgBot::Bot& tg) : tg_(tg) {
                 try {
                     handler(query);
                 } catch (const std::exception& e) {
-                    std::cerr << "Колбэк " << prefix << " упал: " << e.what()
-                              << "\n";
+                    utils::log_error("Колбэк " + prefix + " упал: " +
+                                     e.what());
                     if (const std::int64_t chatId = chatIdOf(query); chatId)
                         reply(tg_, chatId,
                               "Что-то пошло не так. Попробуйте ещё раз.");
                 } catch (...) {
-                    std::cerr << "Колбэк " << prefix
-                              << " упал (не std-исключение)\n";
+                    utils::log_error("Колбэк " + prefix +
+                                     " упал (не std-исключение)");
                     if (const std::int64_t chatId = chatIdOf(query); chatId)
                         reply(tg_, chatId,
                               "Что-то пошло не так. Попробуйте ещё раз.");
@@ -126,8 +129,8 @@ void CommandBus::reply(TgBot::Bot& tg, std::int64_t chatId,
         tg.getApi().sendMessage(chatId, text);
     } catch (const std::exception& e) {
         // Ответ пользователю не ушёл (сеть/лимиты) — фиксируем и не падаем.
-        std::cerr << "sendMessage упал (chat " << chatId << "): " << e.what()
-                  << "\n";
+        utils::log_error("sendMessage упал (chat " + std::to_string(chatId) +
+                         "): " + e.what());
     }
 }
 
