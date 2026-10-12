@@ -18,6 +18,11 @@ namespace bot::wiki {
 void registerWiki(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
                   const repository::Catalog& cat);
 
+// Регистрирует команды-ярлыки (/item, /spell, ...): поиск сразу в одной
+// категории, та же механика страниц и карточек, что и у /search.
+void registerAliases(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
+                     const repository::Catalog& cat);
+
 // Показывает результаты поиска по запросу (вызывается из текстового
 // обработчика при ожидании поискового запроса).
 void showSearchResults(TgBot::Bot& tg, SessionStore& sessions,

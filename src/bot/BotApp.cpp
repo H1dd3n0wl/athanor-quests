@@ -50,6 +50,7 @@ BotApp::BotApp(const app::Config& cfg)
 
     registerHandlers();
     wiki::registerWiki(bus_, tg_, sessions_, cat_);
+    wiki::registerAliases(bus_, tg_, sessions_, cat_);
 }
 
 void BotApp::run() {

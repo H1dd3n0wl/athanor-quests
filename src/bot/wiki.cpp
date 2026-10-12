@@ -300,6 +300,40 @@ void registerWiki(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
     bus.callback("wnoop:", [](TgBot::CallbackQuery::Ptr) {});
 }
 
+void registerAliases(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
+                     const repository::Catalog& cat) {
+    // Имя команды → код категории; аргумент команды — поисковый запрос
+    // (без аргумента — все записи категории, с пагинацией).
+    struct Alias {
+        const char* command;
+        const char* code;
+    };
+    constexpr Alias kAliases[] = {
+        {"item", "items"},       {"spell", "spells"},
+        {"skill", "skills"},     {"creature", "creatures"},
+        {"fraction", "fractions"}, {"horse", "horses"},
+        {"stone", "stones"},     {"potion", "potions"},
+        {"artifact", "artifacts"},
+    };
+    for (const Alias& alias : kAliases) {
+        bus.command(alias.command,
+                    [&tg, &sessions, &cat, alias](TgBot::Message::Ptr message) {
+                        // Аргументы команды — всё после первого пробела.
+                        const std::string& text = message->text.value_or("");
+                        const std::size_t space = text.find(' ');
+                        const std::string query =
+                            space == std::string::npos
+                                ? std::string()
+                                : text.substr(space + 1);
+                        Session& session = sessions.forUser(message->chat->id);
+                        session.lastQuery = query;
+                        session.screen = Screen::Wiki;
+                        sendCategoryPage(tg, sessions, cat,
+                                         message->chat->id, alias.code, 0);
+                    });
+    }
+}
+
 void showSearchResults(TgBot::Bot& tg, SessionStore& sessions,
                        const repository::Catalog& cat, std::int64_t chatId,
                        const std::string& query) {
