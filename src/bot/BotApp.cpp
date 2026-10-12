@@ -1,5 +1,6 @@
 #include "BotApp.hpp"
 
+#include "assets.hpp"
 #include "character.hpp"
 #include "init_db.hpp"
 #include "keyboards.hpp"
@@ -56,6 +57,7 @@ BotApp::BotApp(const app::Config& cfg)
     wiki::registerAliases(bus_, tg_, sessions_, cat_);
     chars::registerCharacter(bus_, tg_, sessions_, characters_, dao_, cat_);
     train::registerTraining(bus_, tg_, sessions_, characters_, training_, cat_);
+    assets::registerAssets(bus_, tg_, sessions_, characters_, cat_);
 }
 
 void BotApp::run() {

@@ -102,6 +102,24 @@ bool CharacterService::grantSkillGm(model::CharacterSheet& sheet,
     return true;
 }
 
+CharacterService::WalletStatus
+CharacterService::adjustMoney(model::CharacterSheet& sheet, Wallet wallet,
+                              int delta) {
+    if (delta == 0) return WalletStatus::Ok;
+    int* balance = nullptr;
+    switch (wallet) {
+        case Wallet::Pp: balance = &sheet.character.moneyPp; break;
+        case Wallet::Cc: balance = &sheet.character.moneyCc; break;
+        case Wallet::L:
+            balance = &sheet.character.legendariumAmount;
+            break;
+    }
+    if (*balance + delta < 0) return WalletStatus::WouldGoNegative;
+    *balance += delta;
+    dao_.updateCharacter(sheet.character);
+    return WalletStatus::Ok;
+}
+
 std::optional<model::CharacterSheet>
 CharacterService::loadSheet(int characterId) const {
     const std::optional<model::Character> character =
