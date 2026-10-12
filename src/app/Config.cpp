@@ -21,6 +21,7 @@ Config configFromEnv() {
     config.migrationsDir =
         env_or("ATHANOR_MIGRATIONS_DIR",
                std::string(ATHANOR_PROJECT_ROOT) + "/database/migrations");
+    config.botToken = env_or("ATHANOR_BOT_TOKEN", "");
     return config;
 }
 

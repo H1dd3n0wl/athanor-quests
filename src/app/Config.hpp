@@ -8,6 +8,7 @@ namespace app {
 struct Config {
     std::string pgDsn;          // ATHANOR_PG_DSN
     std::string migrationsDir;  // ATHANOR_MIGRATIONS_DIR (по умолчанию — каталог проекта)
+    std::string botToken;       // ATHANOR_BOT_TOKEN (пусто, если не задан)
 };
 
 Config configFromEnv();
