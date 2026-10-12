@@ -30,7 +30,9 @@ findItems(const repository::Catalog& cat, const std::string& query,
         if (filter.worldId != 0 && item.worldId != filter.worldId) continue;
         if (filter.rarityId != 0 && item.rarityId != filter.rarityId)
             continue;
-        if (contains_ci(item.name, query)) out.push_back(&item);
+        if (contains_ci(item.name, query) ||
+            contains_ci(item.description, query))
+            out.push_back(&item);
     }
     return out;
 }
@@ -41,7 +43,9 @@ findCreatures(const repository::Catalog& cat, const std::string& query,
     std::vector<const model::Creature*> out;
     for (const auto& creature : cat.creatures) {
         if (worldId != 0 && creature.worldId != worldId) continue;
-        if (contains_ci(creature.name, query)) out.push_back(&creature);
+        if (contains_ci(creature.name, query) ||
+            contains_ci(creature.description, query))
+            out.push_back(&creature);
     }
     return out;
 }
@@ -52,7 +56,9 @@ findFractions(const repository::Catalog& cat, const std::string& query,
     std::vector<const model::Fraction*> out;
     for (const auto& fraction : cat.fractions) {
         if (worldId != 0 && fraction.worldId != worldId) continue;
-        if (contains_ci(fraction.name, query)) out.push_back(&fraction);
+        if (contains_ci(fraction.name, query) ||
+            contains_ci(fraction.description, query))
+            out.push_back(&fraction);
     }
     return out;
 }
@@ -66,7 +72,9 @@ findSkills(const repository::Catalog& cat, const std::string& query,
             *skill.classId != filter.classId)
             continue;
         if (filter.typeId != 0 && skill.typeId != filter.typeId) continue;
-        if (contains_ci(skill.name, query)) out.push_back(&skill);
+        if (contains_ci(skill.name, query) ||
+            contains_ci(skill.description, query))
+            out.push_back(&skill);
     }
     return out;
 }
@@ -79,7 +87,9 @@ findSpells(const repository::Catalog& cat, const std::string& query,
         if (filter.typeId != 0 && spell.spellTypeId != filter.typeId)
             continue;
         if (filter.level != 0 && spell.level != filter.level) continue;
-        if (contains_ci(spell.name, query)) out.push_back(&spell);
+        if (contains_ci(spell.name, query) ||
+            contains_ci(spell.description, query))
+            out.push_back(&spell);
     }
     return out;
 }
@@ -90,7 +100,9 @@ findArtifacts(const repository::Catalog& cat, const std::string& query,
     std::vector<const model::Artifact*> out;
     for (const auto& artifact : cat.artifacts) {
         if (slotId != 0 && artifact.slotId != slotId) continue;
-        if (contains_ci(artifact.name, query)) out.push_back(&artifact);
+        if (contains_ci(artifact.name, query) ||
+            contains_ci(artifact.description, query))
+            out.push_back(&artifact);
     }
     return out;
 }
@@ -101,7 +113,9 @@ findHorses(const repository::Catalog& cat, const std::string& query,
     std::vector<const model::Horse*> out;
     for (const auto& horse : cat.horses) {
         if (rarityId != 0 && horse.rarityId != rarityId) continue;
-        if (contains_ci(horse.name, query)) out.push_back(&horse);
+        if (contains_ci(horse.name, query) ||
+            contains_ci(horse.description, query))
+            out.push_back(&horse);
     }
     return out;
 }
@@ -110,7 +124,9 @@ std::vector<const model::Stone*>
 findStones(const repository::Catalog& cat, const std::string& query) {
     std::vector<const model::Stone*> out;
     for (const auto& stone : cat.stones)
-        if (contains_ci(stone.name, query)) out.push_back(&stone);
+        if (contains_ci(stone.name, query) ||
+            contains_ci(stone.description, query))
+            out.push_back(&stone);
     return out;
 }
 
@@ -118,7 +134,30 @@ std::vector<const model::Potion*>
 findPotions(const repository::Catalog& cat, const std::string& query) {
     std::vector<const model::Potion*> out;
     for (const auto& potion : cat.potions)
-        if (contains_ci(potion.name, query)) out.push_back(&potion);
+        if (contains_ci(potion.name, query) ||
+            contains_ci(potion.description, query))
+            out.push_back(&potion);
+    return out;
+}
+
+std::size_t GlobalSearch::total() const {
+    return items.size() + skills.size() + spells.size() + creatures.size() +
+           fractions.size() + horses.size() + stones.size() + potions.size() +
+           artifacts.size();
+}
+
+GlobalSearch searchAll(const repository::Catalog& cat,
+                       const std::string& query) {
+    GlobalSearch out;
+    out.items = findItems(cat, query);
+    out.skills = findSkills(cat, query);
+    out.spells = findSpells(cat, query);
+    out.creatures = findCreatures(cat, query);
+    out.fractions = findFractions(cat, query);
+    out.horses = findHorses(cat, query);
+    out.stones = findStones(cat, query);
+    out.potions = findPotions(cat, query);
+    out.artifacts = findArtifacts(cat, query);
     return out;
 }
 

@@ -2,6 +2,7 @@
 
 #include "dao/Catalog.hpp"
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -23,9 +24,10 @@ struct SpellFilter {
     int level = 0;
 };
 
-// Поиск по имени (регистронезависимое частичное совпадение; пустой запрос
-// возвращает всю категорию) с учётом фильтров. Возвращает указатели на
-// записи Catalog — время жизни совпадает со временем жизни Catalog.
+// Поиск по имени или описанию (регистронезависимое частичное совпадение;
+// пустой запрос возвращает всю категорию) с учётом фильтров. Возвращает
+// указатели на записи Catalog — время жизни совпадает со временем жизни
+// Catalog. Все find* матчат и по названию, и по описанию.
 std::vector<const model::ItemTemplate*>
 findItems(const repository::Catalog& cat, const std::string& query,
           const ItemFilter& filter = {});
@@ -59,5 +61,25 @@ findStones(const repository::Catalog& cat, const std::string& query);
 
 std::vector<const model::Potion*>
 findPotions(const repository::Catalog& cat, const std::string& query);
+
+// Глобальный поиск по всем категориям сразу (имя + описание): результат —
+// совпадения в каждой категории; пустой запрос даёт всё подряд, поэтому
+// для него лучше не вызывать. Указатели валидны, пока жив Catalog.
+struct GlobalSearch {
+    std::vector<const model::ItemTemplate*> items;
+    std::vector<const model::Skill*> skills;
+    std::vector<const model::Spell*> spells;
+    std::vector<const model::Creature*> creatures;
+    std::vector<const model::Fraction*> fractions;
+    std::vector<const model::Horse*> horses;
+    std::vector<const model::Stone*> stones;
+    std::vector<const model::Potion*> potions;
+    std::vector<const model::Artifact*> artifacts;
+
+    // Суммарное число совпадений по всем категориям.
+    std::size_t total() const;
+};
+
+GlobalSearch searchAll(const repository::Catalog& cat, const std::string& query);
 
 }  // namespace game
