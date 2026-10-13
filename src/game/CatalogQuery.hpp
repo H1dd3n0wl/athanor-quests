@@ -27,7 +27,7 @@ struct SpellFilter {
 // Поиск по имени или описанию (регистронезависимое частичное совпадение;
 // пустой запрос возвращает всю категорию) с учётом фильтров. Возвращает
 // указатели на записи Catalog — время жизни совпадает со временем жизни
-// Catalog. Все find* матчат и по названию, и по описанию.
+// Catalog. Все find* сравнивают запрос и с названием, и с описанием.
 std::vector<const model::ItemTemplate*>
 findItems(const repository::Catalog& cat, const std::string& query,
           const ItemFilter& filter = {});
@@ -63,8 +63,9 @@ std::vector<const model::Potion*>
 findPotions(const repository::Catalog& cat, const std::string& query);
 
 // Глобальный поиск по всем категориям сразу (имя + описание): результат —
-// совпадения в каждой категории; пустой запрос даёт всё подряд, поэтому
-// для него лучше не вызывать. Указатели валидны, пока жив Catalog.
+// совпадения в каждой категории; пустой запрос возвращает все записи всех
+// категорий, поэтому для пустой строки searchAll не предназначен.
+// Указатели валидны, пока жив Catalog.
 struct GlobalSearch {
     std::vector<const model::ItemTemplate*> items;
     std::vector<const model::Skill*> skills;

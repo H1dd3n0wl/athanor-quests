@@ -27,6 +27,7 @@ enum RowFields {
     CATEGORY = 5
 };
 
+// id мира в database/prepared_data/world.csv: 1 = Атанор.
 const std::string ATHANOR_WORLD_ID = "1";
 const std::string NO_REQUIREMENT = "--";
 const std::string EMPTY = "";

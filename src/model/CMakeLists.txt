@@ -1,5 +1,6 @@
 # model — домен игры: справочные шаблоны (templates/) и рантайм-сущности
-# (instances/). I/O нет. Стал STATIC после появления логики CharacterSheet.
+# (instances/). I/O нет. Библиотека STATIC: в каталоге есть .cpp-часть —
+# instances/CharacterSheet.cpp.
 set(MODEL_SOURCES
     instances/CharacterSheet.cpp
 )

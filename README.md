@@ -37,6 +37,17 @@ cmake -S . -B build
 cmake --build build -j
 ```
 
+Юнит-тесты правил `src/game/` включаются отдельной опцией (тянут GoogleTest
+через FetchContent) и не требуют PostgreSQL:
+
+```bash
+cmake -S . -B build -DBUILD_TESTS=ON
+cmake --build build -j
+ctest --test-dir build
+```
+
+Подробнее — [tests/README.md](tests/README.md).
+
 ## Запуск
 
 Рабочий каталог **обязателен**: `build/src` — оттуда резолвятся относительные
@@ -49,13 +60,16 @@ cmake --build build -j
 
 # Бот (долгое ожидание, остановка — Ctrl+C)
 (cd build/src && ./bot)
+
+# Перегенерация prepared_data из seed_data (офлайн, без БД)
+(cd build/src && ./prepare)
 ```
 
 Переменные окружения (см. `src/app/Config.*`):
 
 | Переменная | Назначение | Дефолт |
 |---|---|---|
-| `ATHANOR_PG_DSN` | conn-строка libpqxx | `host=localhost dbname=aq_db user=postgres password=123` |
+| `ATHANOR_PG_DSN` | conn-строка libpqxx (без пароля в дефолте: используйте `PGPASSWORD`, `~/.pgpass` или полный DSN в этой переменной) | `host=localhost dbname=aq_db user=postgres` |
 | `ATHANOR_MIGRATIONS_DIR` | каталог миграций `V*.sql` | `<корень проекта>/database/migrations` |
 | `ATHANOR_BOT_TOKEN` | токен Telegram; **без него `bot` не стартует** | — |
 
@@ -96,10 +110,31 @@ src/
   bot/             Telegram-слой (botlib): BotApp, шина команд, views
   main.cpp         точка входа бота
   demo_main.cpp    демо-сцена этапов 1–4
+  prepare_main.cpp точка входа парсеров (регенерация prepared_data)
 include/utils/     общие утилиты (строки, логгер)
 ```
 
-Подробная карта кода, конвенции и правила пайплайна — в `AGENTS.md`
+## Документация
+
+Каждый структурный элемент имеет собственный README с описанием назначения,
+технологий, связей с остальным кодом и точек использования:
+
+| Документ | Содержание |
+|---|---|
+| [src/README.md](src/README.md) | Слои кода, диаграмма зависимостей, точки входа, конвенции |
+| [src/model/README.md](src/model/README.md) | Доменные типы: `templates/` и `instances/`, агрегат `CharacterSheet` |
+| [src/repository/README.md](src/repository/README.md) | Миграции и `COPY`, кэш `Catalog`, CRUD `CharacterDao` |
+| [src/repository/parser/README.md](src/repository/parser/README.md) | Офлайн-конвейер seed → prepared: архитектура, конфиг, обработчики |
+| [src/game/README.md](src/game/README.md) | Игровая логика: сервисы, правила, enum-результаты |
+| [src/app/README.md](src/app/README.md) | Конфигурация процесса (переменные окружения) |
+| [src/bot/README.md](src/bot/README.md) | Telegram-слой: CommandBus, сессии, команды, views |
+| [include/utils/README.md](include/utils/README.md) | Общие утилиты: разбор строк, логгер |
+| [database/README.md](database/README.md) | Схема V1–V5, seed/prepared-данные, `validate.sh` |
+| [tests/README.md](tests/README.md) | Юнит-тесты правил `game/` (GoogleTest, без БД) |
+| [cmake/README.md](cmake/README.md) | Модули сборки, зависимости, таргеты |
+| [diagrams/README.md](diagrams/README.md) | Рабочие документы проектирования (каталог вне git) |
+
+Подробная карта кода и правила пайплайна — также в `AGENTS.md`
 (файл локальный, в git не входит).
 
 ## Правила данных

@@ -6,8 +6,9 @@
 
 int main() {
     try {
-        // Конфигурация: conn-строка и каталог миграций берутся из env
-        // (ATHANOR_PG_DSN), путь к tables_config.json инжектится CMake.
+        // Конфигурация: conn-строка БД, каталог миграций и токен бота берутся
+        // из переменных окружения (ATHANOR_PG_DSN, ATHANOR_MIGRATIONS_DIR,
+        // ATHANOR_BOT_TOKEN).
         const app::Config cfg = app::configFromEnv();
 
         // Без токена бот не работает — падаем сразу с понятной ошибкой.

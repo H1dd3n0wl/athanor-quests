@@ -31,8 +31,8 @@ target_include_directories(repo PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/parser/include
     ${CMAKE_CURRENT_SOURCE_DIR})
 
-# pqxx теперь зависит именно от repo (init_db.hpp/dao используют pqxx),
-# а не от исполняемого файла.
+# pqxx привязан к библиотеке repo (init_db и dao/ работают с pqxx);
+# bot/demo получают pqxx транзитивно.
 target_link_libraries(repo PUBLIC
     utils ${RAPIDCSV_TARGET} ${NLOHMANN_JSON_TARGET} ${PQXX_TARGET} model)
 

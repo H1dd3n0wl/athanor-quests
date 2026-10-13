@@ -12,7 +12,7 @@ struct Horse {
     int worldId = 0;
     std::string name;
     std::optional<int> cost;
-    std::string costStatus;  // метка вроде "normal" / «невозможно купить»
+    std::string costStatus;  // cost_status из CSV: "normal" либо пометка («Не продается», «Только для NPC.»)
     int rarityId = 0;
     std::string description;
     std::vector<int> elementIds;

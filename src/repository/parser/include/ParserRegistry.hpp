@@ -5,6 +5,12 @@
 #include <memory>
 #include <vector>
 
+// Реестр пер-сущностных парсеров с фиксированным порядком: фракции
+// парсятся раньше всех остальных (см. CsvTable::getOrCreateIdByName —
+// иначе справочники заполняются строками-заглушками). parse_all()
+// прогоняет все парсеры и сохраняет накопленные изменения в CSV;
+// вызывается бинаром prepare (src/prepare_main.cpp), в рантайме
+// (bot/demo) не используется.
 class ParserRegistry {
 public:
     ParserRegistry();

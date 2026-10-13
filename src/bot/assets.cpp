@@ -64,7 +64,8 @@ std::optional<std::pair<Wallet, int>> parseAmount(const std::string& arg) {
 void registerAssets(CommandBus& bus, TgBot::Bot& tg,
                     game::CharacterService& chars,
                     const repository::Catalog& cat) {
-    // Выдача предмета без правил (только «шаблон существует»).
+    // Выдача предмета без игровых проверок (только активный персонаж и
+    // существование шаблона; правила экипировки/артефактов сюда не входят).
     bus.command("give", [&tg, &chars, &cat](TgBot::Message::Ptr message) {
         const std::int64_t chatId = message->chat->id;
         const std::string& text = message->text.value_or("");

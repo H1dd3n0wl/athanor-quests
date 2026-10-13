@@ -8,7 +8,8 @@ namespace game {
 
 namespace {
 
-// Поиск справочной записи по имени (id классов/типов приходят из seed).
+// Поиск справочной записи по имени (id классов/типов приходят
+// из справочных таблиц).
 template <typename T>
 const T* byName(const std::vector<T>& items, const std::string& name) {
     for (const auto& item : items)
@@ -36,6 +37,8 @@ std::string circleOrdinal(int level) {
 
 ClassRelation ClassRules::relation(int nativeClassId, int skillClassId) {
     if (nativeClassId == skillClassId) return ClassRelation::Native;
+    // Враждебные пары классов (Технарь<->Воин, Плут<->Маг) симметричны;
+    // всё прочее, кроме совпадения, — чужая ветка.
     const bool techWarrior =
         (nativeClassId == kTech && skillClassId == kWarrior) ||
         (nativeClassId == kWarrior && skillClassId == kTech);
@@ -46,6 +49,7 @@ ClassRelation ClassRules::relation(int nativeClassId, int skillClassId) {
 }
 
 int ClassRules::pointPool(int skillClassId) {
+    // Пул очков прокачки ветки: у Мага 15, у остальных 10.
     return skillClassId == kMage ? 15 : 10;
 }
 
@@ -79,6 +83,7 @@ int ClassRules::categoryShift(const model::Skill& skill, ClassRelation relation,
 }
 
 int ClassRules::spellManaCost(int level) {
+    // Мана за каст по номеру круга: 1/3/6/10/15; 0 — уровень вне 1..5.
     switch (level) {
         case 1: return 1;
         case 2: return 3;

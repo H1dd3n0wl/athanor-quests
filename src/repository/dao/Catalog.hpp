@@ -47,7 +47,7 @@ T* byId(std::vector<T>& vec, const std::unordered_map<int, size_t>& idx,
 }
 
 // Кэш всех справочников мира в памяти. Read-only после загрузки;
-// наполняется loadCatalog() одной транзакцией SELECT'ов (~4.6k строк).
+// наполняется loadCatalog() одной транзакцией SELECT'ов.
 struct Catalog {
     // Справочники.
     std::vector<model::World> worlds;

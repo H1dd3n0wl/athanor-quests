@@ -49,6 +49,9 @@ void TableLoader::init_table_container() {
 }
 
 void TableLoader::load_tables() {
+    // Таблицы создаются здесь сразу, а не лениво по первому get_table:
+    // seed-таблицы должны быть прочитаны до запуска парсеров, а
+    // generated — очищены до первого чтения их содержимого парсерами.
     for (const auto& [name, _] : builders_) {
         auto table = get_table(name);
         if (generated_tables_.contains(name)) {

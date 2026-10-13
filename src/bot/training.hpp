@@ -21,8 +21,8 @@ void registerTraining(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
                       game::TrainingService& training,
                       const repository::Catalog& cat);
 
-// Текст при ожидании названия навыка/заклинания (BotApp::onText,
-// Input::TrainQuery).
+// Текст при ожидании названия навыка/заклинания (текстовый обработчик
+// BotApp::registerHandlers, Input::TrainQuery).
 void handleTrainQueryInput(TgBot::Bot& tg, SessionStore& sessions,
                            const repository::Catalog& cat,
                            TgBot::Message::Ptr message);

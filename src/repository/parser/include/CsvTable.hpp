@@ -7,6 +7,9 @@
 #include <unordered_set>
 #include <vector>
 
+// Описание одной таблицы из tables_config.json: путь к каталогу, разделитель,
+// упорядоченный список колонок и флаг generated (таблица очищается и
+// перезаписывается парсерами при каждом прогоне).
 struct tableConfig {
     std::string table_name;
     std::string filepath;
@@ -23,6 +26,11 @@ public:
     // О(1) поиск индекса строки по значению колонки (первое совпадение).
     int getRowIdx(const std::string& column_name, const std::string& data) const;
     int getId(int row_idx) const;
+    // Возвращает id строки с именем name; если имени в таблице нет —
+    // добавляет строку-заглушку (только id и name, остальные колонки пустые)
+    // и возвращает её id. Именно этот побочный эффект диктует порядок
+    // парсинга в ParserRegistry: владельцы справочников обязаны отработать
+    // раньше парсеров, которые обращаются сюда.
     int getOrCreateIdByName(const std::string& name);
     int getLastId() const;
     int rowCount() const;

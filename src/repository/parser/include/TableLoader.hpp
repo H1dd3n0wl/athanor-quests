@@ -11,6 +11,10 @@
 #include <unordered_set>
 #include <vector>
 
+// Реестр CSV-таблиц по tables_config.json: ленивые билдеры и кэш готовых
+// таблиц (доступ под мьютексом). В конструкторе все таблицы создаются, а
+// помеченные generated — очищаются; save_all() записывает на диск
+// изменённые таблицы одним проходом.
 class TableLoader {
 public:
     TableLoader(const std::string& json_filename);

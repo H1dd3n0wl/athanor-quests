@@ -16,6 +16,7 @@ PseudonorHorseParser::PseudonorHorseParser(
 
 enum RowFields { NAME = 0, COST = 1, ELEMENTS = 2, RARITY = 3, DESC = 4 };
 
+// id мира в database/prepared_data/world.csv: 2 = Псевдонор.
 const std::string PSEUDONOR_WORLD_ID = "2";
 const std::string COST_STATUS_NORMAL = "normal";
 

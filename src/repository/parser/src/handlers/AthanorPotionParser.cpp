@@ -9,6 +9,7 @@ AthanorPotionParser::AthanorPotionParser(
 
 enum RowFields { NAME = 0, RECIPY = 1, DESC = 2 };
 
+// id мира в database/prepared_data/world.csv: 1 = Атанор.
 const std::string ATHANOR_WORLD_ID = "1";
 
 void AthanorPotionParser::parseRow(const std::vector<std::string>& row) {

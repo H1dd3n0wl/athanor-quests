@@ -24,6 +24,7 @@ enum RowFields {
     DESC = 5
 };
 
+// id мира в database/prepared_data/world.csv: 2 = Псевдонор.
 const std::string PSEUDONOR_WORLD_ID = "2";
 const std::string NO_REQUIREMENT = "--";
 const std::string EMPTY_COST = "";
@@ -48,8 +49,8 @@ void PseudonorSkillParser::parseRow(const std::vector<std::string>& row) {
 
     std::string cost_number = utils::extract_number(cost);
 
-    // Псевдонорские навыки цены в category/step не имеют: цена —
-    // Легендариум (legendarium_cost), а ступени у Древних нет.
+    // У псевдонорских навыков нет категории и ступени (category/step
+    // остаются пустыми → NULL); цена — Легендариум (legendarium_cost).
     const std::string EMPTY;
     resultTable_->appendRow({std::to_string(cur_id), PSEUDONOR_WORLD_ID, name,
                              class_result, std::to_string(type_id), cost_number,

@@ -3,7 +3,8 @@
 #include "CsvTable.hpp"
 #include <memory>
 
-// Базовый класс
+// Базовый класс парсера: обходит строки mainTable и для каждой вызывает
+// виртуальный parseRow().
 class CsvParser {
 protected:
     std::shared_ptr<CsvTable> mainTable;

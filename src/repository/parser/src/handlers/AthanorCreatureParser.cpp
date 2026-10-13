@@ -13,6 +13,7 @@ AthanorCreatureParser::AthanorCreatureParser(
 
 enum RowFields { NAME = 0, LEVEL = 1, DROP = 2, COUNTRY = 3, DESC = 4 };
 
+// id мира в database/prepared_data/world.csv: 1 = Атанор.
 const std::string ATHANOR_WORLD_ID = "1";
 
 void AthanorCreatureParser::parseRow(const std::vector<std::string>& row) {
