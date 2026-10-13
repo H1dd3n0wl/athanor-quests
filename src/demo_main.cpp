@@ -8,6 +8,7 @@
 #include "dao/Catalog.hpp"
 #include "dao/CharacterDao.hpp"
 #include "init_db.hpp"
+#include "utils/logger.hpp"
 
 #include <iostream>
 #include <string>
@@ -18,20 +19,24 @@ int main() {
         // (ATHANOR_PG_DSN), путь к tables_config.json инжектится CMake.
         const app::Config cfg = app::configFromEnv();
 
-        pqxx::connection conn(cfg.pgDsn);
+        // Соединение с понятной ошибкой при недоступной БД (см. init_db.hpp).
+        pqxx::connection conn = connect_or_throw(cfg.pgDsn);
 
         // Этап 1: схема (справочники + игровое состояние) → данные.
         // V1 не идемпотентна (CREATE TABLE без IF NOT EXISTS), поэтому
         // применяем её только на пустой базе; V2/V3/V4 повторяемы.
+        // Применение вынесено за пределы nontransaction: pqxx не разрешает
+        // открывать work, пока живёт другой объект транзакции.
+        bool schema_present = false;
         {
             pqxx::nontransaction tx(conn);
-            const bool schema_present =
+            schema_present =
                 tx.exec("SELECT to_regclass('public.world') IS NOT NULL")[0][0]
                     .as<bool>();
-            if (!schema_present)
-                apply_migration(conn,
-                                cfg.migrationsDir + "/V1__initial_schema.sql");
         }
+        if (!schema_present)
+            apply_migration(conn,
+                            cfg.migrationsDir + "/V1__initial_schema.sql");
         apply_migration(conn, cfg.migrationsDir + "/V2__game_state.sql");
         apply_migration(conn, cfg.migrationsDir + "/V3__character_ext.sql");
         apply_migration(conn, cfg.migrationsDir + "/V4__skill_training.sql");
@@ -448,7 +453,11 @@ int main() {
         // см. AGENTS.md).
         std::cout.flush();
     } catch (const std::exception& e) {
-        std::cerr << e.what() << '\n';
+        utils::log_error(e.what());
+        return 1;
+    } catch (...) {
+        // Не std-исключение — процесс всё равно завершаем корректно.
+        utils::log_error("Не std-исключение (сцена прервана)");
         return 1;
     }
     return 0;

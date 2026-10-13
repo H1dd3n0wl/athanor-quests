@@ -1,4 +1,6 @@
-#include "ParserRegistry.hpp"
+// Путь к tables_config.json (ATHANOR_CONFIG_PATH) приходит в load_prepared_data()
+// аргументом; сам слой парсеров (ParserRegistry) в загрузке prepared-данных не
+// участвует — он существует только как офлайн-туллинг для генерации CSV.
 
 #include "init_db.hpp"
 #include "nlohmann/json.hpp"
@@ -13,9 +15,16 @@
 #include <string>
 #include <vector>
 
-void prepare_data() {
-    ParserRegistry registry;
-    registry.parse_all();
+pqxx::connection connect_or_throw(const std::string& dsn) {
+    try {
+        return pqxx::connection(dsn);
+    } catch (const std::exception& e) {
+        // Текст pqxx технический — даём контекст: что не так и куда смотреть.
+        throw std::runtime_error(
+            std::string("не удалось подключиться к PostgreSQL (проверьте "
+                        "ATHANOR_PG_DSN и доступность сервера): ") +
+            e.what());
+    }
 }
 
 namespace {
