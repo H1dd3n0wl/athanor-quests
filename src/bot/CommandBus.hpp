@@ -2,6 +2,8 @@
 
 #include <tgbot/tgbot.h>
 
+#include <cstdint>
+#include <exception>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -11,15 +13,20 @@
 namespace bot {
 
 // Шина команд и колбэков: регистрирует обработчики, единообразно обрабатывает
-// исключения (пользователю — «что-то пошло не так», в stdout — подробности).
+// исключения (пользователю — ответ-заглушка, в лог (stderr) — подробности).
+// Если исключение — обрыв соединения с БД (pqxx::broken_connection) и задан
+// обработчик onBrokenConnection, шина сначала пытается восстановить соединение
+// и сообщает пользователю результат попытки.
 //
 // Колбэко-данные кодируются как "префикс:аргументы" (например
-// "wiki:item:123"); регистратор подписывается на префикс, диспетчеризация —
-// по самому длинному совпадению.
+// "wiki:item:123"); регистратор подписывается на префикс, диспетчер вызывает
+// первого совпавшего в порядке регистрации.
 class CommandBus {
 public:
     using MessageHandler = std::function<void(TgBot::Message::Ptr)>;
     using CallbackHandler = std::function<void(TgBot::CallbackQuery::Ptr)>;
+    // Попытка восстановления после обрыва БД: true — соединение живо.
+    using RecoverHandler = std::function<bool()>;
 
     // Подписывает шину на события бота; вызывается один раз при сборке
     // BotApp. Владелец — BotApp, бот должен пережить шину.
@@ -34,6 +41,10 @@ public:
     // Колбэки с данными, начинающимися с префикса ("wiki:", "char:" ...).
     void callback(std::string_view prefix, CallbackHandler handler);
 
+    // Реакция на pqxx::broken_connection: вызывается перед ответом
+    // пользователю; true — соединение восстановлено.
+    void onBrokenConnection(RecoverHandler handler);
+
     // Отправка сообщения с унифицированной обработкой ошибок API.
     static void reply(TgBot::Bot& tg, std::int64_t chatId,
                       const std::string& text);
@@ -42,11 +53,19 @@ public:
     static std::int64_t chatIdOf(const TgBot::CallbackQuery::Ptr& query);
 
 private:
+    // Общая обработка падения обработчика: лог, попытка восстановления БД при
+    // обрыве соединения (если задан recover_), ответ пользователю.
+    // e == nullptr — не std-исключение.
+    void handleFailure(std::string_view context, std::int64_t chatId,
+                       const std::exception* e);
+
     TgBot::Bot& tg_;
     std::unordered_map<std::string, MessageHandler> commands_;
     MessageHandler textHandler_;
-    // Префиксы — в порядке регистрации; диспетчер выбирает первое совпадение
-    // (короткие префиксы не должны срезать длинные, поэтому проверка в цикле).
+    RecoverHandler recover_;
+    // Префиксы — в порядке регистрации; диспетчер вызывает первое совпадение,
+    // поэтому более короткий префикс-покрыватель должен регистрироваться
+    // позже накрываемого.
     std::vector<std::pair<std::string, CallbackHandler>> callbacks_;
 };
 
