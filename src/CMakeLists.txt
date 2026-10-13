@@ -1,9 +1,11 @@
 add_executable(bot main.cpp)
 add_executable(demo demo_main.cpp)
+add_executable(prepare prepare_main.cpp)
 
 # src/ нужен для include путей вида <app/...> из main.cpp.
 target_include_directories(bot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(demo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(prepare PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Единый источник абсолютного пути к tables_config.json: используется и in
 # repo (загрузка prepared_data), и в демо-сцене (demo_main.cpp).
@@ -21,8 +23,10 @@ add_subdirectory(bot ${CMAKE_CURRENT_BINARY_DIR}/botlib)
 # pqxx напрямую к боту/демо не подключаем — он приходит транзитивно через repo.
 target_link_libraries(bot PRIVATE botlib repo model game app)
 target_link_libraries(demo PRIVATE repo model game app)
+# prepare — только файлы (парсеры из repo), БД и игровые сервисы не нужны.
+target_link_libraries(prepare PRIVATE repo model)
 
-foreach(tgt bot demo)
+foreach(tgt bot demo prepare)
     target_compile_definitions(${tgt} PRIVATE
         ATHANOR_CONFIG_PATH="${AQ_TABLES_CONFIG}")
     athanor_target_defaults(${tgt})
