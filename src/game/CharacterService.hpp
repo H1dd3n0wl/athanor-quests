@@ -20,7 +20,9 @@ public:
 
     // Создаёт персонажа: стартовый пакет класса (талант-основа + основы
     // базовых навыков; у Мага — магический навык 1), списание 1 очка в
-    // родной ветке, уровень = 1. character.classId обязателен.
+    // родной ветке, уровень = 1. character.classId обязателен: без него
+    // createCharacter бросает std::invalid_argument (единственное исключение
+    // в слое game).
     // Круг Мага здесь НЕ выдаётся: лист помечается pendingCircleChoice,
     // выбор круга идёт отдельным шагом через grantSkillGm().
     model::CharacterSheet createCharacter(const model::Character& character);
@@ -44,9 +46,11 @@ public:
     bool grantSkillGm(model::CharacterSheet& sheet, int skillId);
 
     // ---------- Кошелёк (/wallet) ----------
-    // Какая валюта изменяется записью игрока.
+    // Выбираемая валюта: рр (Pp), сс (Cc) или Легендариум (L).
     enum class Wallet { Pp, Cc, L };
-    // Итог записи.
+    // Результат записи: Ok — записано, WouldGoNegative — баланс ушёл бы в
+    // минус. Unknown зарезервирован и сейчас не возвращается
+    // (adjustMoney возвращает только Ok/WouldGoNegative).
     enum class WalletStatus { Ok, WouldGoNegative, Unknown };
 
     // Запись ±рр/±сс/±L (награды и траты, решённые гейммастером за столом):
@@ -66,11 +70,10 @@ private:
     // потраченные очки по веткам.
     void fillSheet(model::CharacterSheet& sheet) const;
 
-    // Уровень = сумма потраченных очков по веткам; пишет кэш в БД.
-    void recomputeLevel(model::CharacterSheet& sheet) const;
-
-    // Выдаёт стартовый пакет класса в БД, возвращает id выученных навыков.
-    std::vector<int> grantPackage(int characterId, int classId) const;
+    // Выдаёт стартовый пакет класса в БД (внутри чужой транзакции),
+    // возвращает id выученных навыков.
+    std::vector<int> grantPackage(pqxx::transaction_base& tx, int characterId,
+                                  int classId) const;
 
     repository::CharacterDao& dao_;
     const repository::Catalog& cat_;

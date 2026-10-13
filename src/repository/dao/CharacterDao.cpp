@@ -1,5 +1,7 @@
 #include "dao/CharacterDao.hpp"
 
+#include <stdexcept>
+
 namespace repository {
 
 namespace {
@@ -14,11 +16,22 @@ pqxx::result exec_params(pqxx::transaction_base& tx, std::string_view sql,
 
 }  // namespace
 
-CharacterDao::CharacterDao(pqxx::connection& conn) : conn_(conn) {}
+CharacterDao::CharacterDao(pqxx::connection& conn) : conn_(&conn) {}
+
+CharacterDao::CharacterDao() : conn_(nullptr) {}
+
+pqxx::connection& CharacterDao::conn() const {
+    if (!conn_)
+        throw std::logic_error(
+            "CharacterDao: соединение не задано (тестовый режим без БД)");
+    return *conn_;
+}
+
+pqxx::connection& CharacterDao::connection() const { return conn(); }
 
 int CharacterDao::findOrCreatePlayer(int64_t telegramId,
                                      const std::string& displayName) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     const pqxx::result existing = exec_params(work, 
         "SELECT id FROM player WHERE telegram_id = $1", telegramId);
     if (!existing.empty()) {
@@ -37,7 +50,7 @@ int CharacterDao::findOrCreatePlayer(int64_t telegramId,
 
 std::optional<model::Player>
 CharacterDao::findPlayer(int64_t telegramId) const {
-    pqxx::nontransaction tx(conn_);
+    pqxx::nontransaction tx(conn());
     const pqxx::result rows = exec_params(tx, 
         "SELECT id, telegram_id, display_name, active_character_id "
         "FROM player WHERE telegram_id = $1",
@@ -55,7 +68,7 @@ CharacterDao::findPlayer(int64_t telegramId) const {
 
 void CharacterDao::setActiveCharacter(int playerId,
                                       std::optional<int> characterId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     // Пустой optional -> SQL NULL (pqxx конвертирует сам).
     exec_params(work, "UPDATE player SET active_character_id = $2 "
                      "WHERE id = $1",
@@ -64,8 +77,15 @@ void CharacterDao::setActiveCharacter(int playerId,
 }
 
 int CharacterDao::createCharacter(const model::Character& chr) {
-    pqxx::work work(conn_);
-    const pqxx::result created = exec_params(work, 
+    pqxx::work work(conn());
+    const int id = createCharacter(work, chr);
+    work.commit();
+    return id;
+}
+
+int CharacterDao::createCharacter(pqxx::transaction_base& tx,
+                                  const model::Character& chr) {
+    const pqxx::result created = exec_params(tx, 
         "INSERT INTO character (player_id, world_id, fraction_id, class_id, "
         "name, level, exp, money_pp, money_cc, legendarium_amount, mana, "
         "description) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, "
@@ -75,14 +95,12 @@ int CharacterDao::createCharacter(const model::Character& chr) {
         chr.classId,     // у новых персонажей задан (см. CharacterService)
         chr.name, chr.level, chr.exp, chr.moneyPp, chr.moneyCc,
         chr.legendariumAmount, chr.mana, chr.description);
-    const int id = created[0][0].as<int>();
-    work.commit();
-    return id;
+    return created[0][0].as<int>();
 }
 
 std::optional<model::Character>
 CharacterDao::getCharacter(int id) const {
-    pqxx::nontransaction tx(conn_);
+    pqxx::nontransaction tx(conn());
     const pqxx::result rows = exec_params(tx, 
         "SELECT id, player_id, world_id, fraction_id, class_id, name, level, "
         "exp, money_pp, money_cc, legendarium_amount, mana, description "
@@ -111,7 +129,7 @@ CharacterDao::getCharacter(int id) const {
 
 std::vector<model::Character>
 CharacterDao::charactersOf(int playerId) const {
-    pqxx::nontransaction tx(conn_);
+    pqxx::nontransaction tx(conn());
     const pqxx::result rows = exec_params(tx, 
         "SELECT id, player_id, world_id, fraction_id, class_id, name, level, "
         "exp, money_pp, money_cc, legendarium_amount, mana, description "
@@ -143,7 +161,7 @@ CharacterDao::charactersOf(int playerId) const {
 
 void CharacterDao::setCharacterLocation(int id, int worldId,
                                         std::optional<int> fractionId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     exec_params(work, "UPDATE character SET world_id = $2, fraction_id = $3 "
                      "WHERE id = $1",
                      id, worldId,
@@ -152,48 +170,108 @@ void CharacterDao::setCharacterLocation(int id, int worldId,
 }
 
 void CharacterDao::updateCharacter(const model::Character& chr) {
-    pqxx::work work(conn_);
-    exec_params(work, "UPDATE character SET level = $2, exp = $3, "
-                     "money_pp = $4, money_cc = $5, "
-                     "legendarium_amount = $6, mana = $7 WHERE id = $1",
-                     chr.id, chr.level, chr.exp, chr.moneyPp, chr.moneyCc,
-                     chr.legendariumAmount, chr.mana);
+    pqxx::work work(conn());
+    updateCharacter(work, chr);
     work.commit();
+}
+
+void CharacterDao::updateCharacter(pqxx::transaction_base& tx,
+                                   const model::Character& chr) {
+    exec_params(tx, "UPDATE character SET level = $2, exp = $3, "
+                    "money_pp = $4, money_cc = $5, "
+                    "legendarium_amount = $6, mana = $7 WHERE id = $1",
+                chr.id, chr.level, chr.exp, chr.moneyPp, chr.moneyCc,
+                chr.legendariumAmount, chr.mana);
 }
 
 void CharacterDao::addBranchPoints(int characterId, int classId, int delta) {
-    pqxx::work work(conn_);
-    exec_params(work, "INSERT INTO character_branch_points "
-                     "(character_id, class_id, spent) VALUES ($1, $2, $3) "
-                     "ON CONFLICT (character_id, class_id) "
-                     "DO UPDATE SET spent = character_branch_points.spent "
-                     "              + EXCLUDED.spent",
-                     characterId, classId, delta);
+    pqxx::work work(conn());
+    addBranchPoints(work, characterId, classId, delta);
     work.commit();
 }
 
-std::vector<std::pair<int, int>>
-CharacterDao::branchPointsOf(int characterId) const {
-    pqxx::nontransaction tx(conn_);
-    const pqxx::result rows = exec_params(tx, 
-        "SELECT class_id, spent FROM character_branch_points "
-        "WHERE character_id = $1 ORDER BY class_id",
+void CharacterDao::addBranchPoints(pqxx::transaction_base& tx,
+                                   int characterId, int classId, int delta) {
+    exec_params(tx, "INSERT INTO character_branch_points "
+                    "(character_id, class_id, spent) VALUES ($1, $2, $3) "
+                    "ON CONFLICT (character_id, class_id) "
+                    "DO UPDATE SET spent = character_branch_points.spent "
+                    "              + EXCLUDED.spent",
+                characterId, classId, delta);
+}
+
+SheetParts CharacterDao::loadSheetParts(int characterId) const {
+    pqxx::nontransaction tx(conn());
+    SheetParts out;
+
+    // Экземпляры предметов владельца.
+    const pqxx::result items = exec_params(tx, 
+        "SELECT id, template_id, durability FROM item_instance "
+        "WHERE owner_id = $1 ORDER BY id",
         characterId);
-    std::vector<std::pair<int, int>> out;
-    out.reserve(rows.size());
-    for (const auto& r : rows)
-        out.emplace_back(r[0].as<int>(), r[1].as<int>());
+    out.items.reserve(items.size());
+    for (const auto& r : items) {
+        model::ItemInstance item;
+        item.id = r["id"].as<int>();
+        item.templateId = r["template_id"].as<int>();
+        item.ownerId = characterId;
+        if (!r["durability"].is_null())
+            item.durability = r["durability"].as<int>();
+        out.items.push_back(std::move(item));
+    }
+
+    // Пары «ключ -> значение» одним запросом вместо трёх: 0 — слот
+    // экипировки, 1 — слот артефакта, 2 — ветка прокачки.
+    const pqxx::result pairs = exec_params(tx, 
+        "SELECT 0, equipment_slot_id, item_instance_id FROM "
+        "character_equipment WHERE character_id = $1 "
+        "UNION ALL "
+        "SELECT 1, slot_id, artifact_id FROM character_artifact "
+        "WHERE character_id = $1 AND slot_id IS NOT NULL "
+        "UNION ALL "
+        "SELECT 2, class_id, spent FROM character_branch_points "
+        "WHERE character_id = $1 "
+        "ORDER BY 1, 2",
+        characterId);
+    for (const auto& r : pairs) {
+        auto& target = r[0].as<int>() == 0   ? out.equipment
+                       : r[0].as<int>() == 1 ? out.artifactSlots
+                                             : out.branchPoints;
+        target.emplace_back(r[1].as<int>(), r[2].as<int>());
+    }
+
+    // Идентификаторы связных сущностей одним запросом вместо четырёх:
+    // 0 — навык, 1 — заклинание, 2 — артефакт (все, включая надетые),
+    // 3 — лошадь.
+    const pqxx::result ids = exec_params(tx, 
+        "SELECT 0, skill_id FROM character_skill WHERE character_id = $1 "
+        "UNION ALL "
+        "SELECT 1, spell_id FROM character_spell WHERE character_id = $1 "
+        "UNION ALL "
+        "SELECT 2, artifact_id FROM character_artifact "
+        "WHERE character_id = $1 "
+        "UNION ALL "
+        "SELECT 3, horse_id FROM character_horse WHERE character_id = $1 "
+        "ORDER BY 1, 2",
+        characterId);
+    for (const auto& r : ids) {
+        auto& target = r[0].as<int>() == 0   ? out.skills
+                       : r[0].as<int>() == 1 ? out.spells
+                       : r[0].as<int>() == 2 ? out.artifacts
+                                             : out.horses;
+        target.push_back(r[1].as<int>());
+    }
     return out;
 }
 
 void CharacterDao::removeCharacter(int id) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     exec_params(work, "DELETE FROM character WHERE id = $1", id);
     work.commit();
 }
 
 int CharacterDao::addItemInstance(int ownerId, int templateId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     const pqxx::result created = exec_params(work, 
         "INSERT INTO item_instance (template_id, owner_id) VALUES ($1, $2) "
         "RETURNING id",
@@ -203,34 +281,14 @@ int CharacterDao::addItemInstance(int ownerId, int templateId) {
     return id;
 }
 
-std::vector<model::ItemInstance> CharacterDao::itemsOf(int ownerId) const {
-    pqxx::nontransaction tx(conn_);
-    const pqxx::result rows = exec_params(tx, 
-        "SELECT id, template_id, owner_id, durability FROM item_instance "
-        "WHERE owner_id = $1 ORDER BY id",
-        ownerId);
-    std::vector<model::ItemInstance> out;
-    out.reserve(rows.size());
-    for (const auto& r : rows) {
-        model::ItemInstance item;
-        item.id = r["id"].as<int>();
-        item.templateId = r["template_id"].as<int>();
-        item.ownerId = ownerId;
-        if (!r["durability"].is_null())
-            item.durability = r["durability"].as<int>();
-        out.push_back(std::move(item));
-    }
-    return out;
-}
-
 void CharacterDao::removeItemInstance(int instanceId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     exec_params(work, "DELETE FROM item_instance WHERE id = $1", instanceId);
     work.commit();
 }
 
 bool CharacterDao::hasSkill(int characterId, int skillId) const {
-    pqxx::nontransaction tx(conn_);
+    pqxx::nontransaction tx(conn());
     const pqxx::result rows = exec_params(tx, 
         "SELECT 1 FROM character_skill WHERE character_id = $1 AND skill_id = "
         "$2",
@@ -239,35 +297,28 @@ bool CharacterDao::hasSkill(int characterId, int skillId) const {
 }
 
 void CharacterDao::learnSkill(int characterId, int skillId) {
-    pqxx::work work(conn_);
-    exec_params(work, "INSERT INTO character_skill (character_id, skill_id) "
-                     "VALUES ($1, $2) ON CONFLICT DO NOTHING",
-                     characterId, skillId);
+    pqxx::work work(conn());
+    learnSkill(work, characterId, skillId);
     work.commit();
 }
 
+void CharacterDao::learnSkill(pqxx::transaction_base& tx, int characterId,
+                              int skillId) {
+    exec_params(tx, "INSERT INTO character_skill (character_id, skill_id) "
+                    "VALUES ($1, $2) ON CONFLICT DO NOTHING",
+                characterId, skillId);
+}
+
 void CharacterDao::forgetSkill(int characterId, int skillId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     exec_params(work, "DELETE FROM character_skill WHERE character_id = $1 AND "
                      "skill_id = $2",
                      characterId, skillId);
     work.commit();
 }
 
-std::vector<int> CharacterDao::skillsOf(int characterId) const {
-    pqxx::nontransaction tx(conn_);
-    const pqxx::result rows = exec_params(tx, 
-        "SELECT skill_id FROM character_skill WHERE character_id = $1 "
-        "ORDER BY skill_id",
-        characterId);
-    std::vector<int> out;
-    out.reserve(rows.size());
-    for (const auto& r : rows) out.push_back(r[0].as<int>());
-    return out;
-}
-
 bool CharacterDao::hasSpell(int characterId, int spellId) const {
-    pqxx::nontransaction tx(conn_);
+    pqxx::nontransaction tx(conn());
     const pqxx::result rows = exec_params(tx, 
         "SELECT 1 FROM character_spell WHERE character_id = $1 AND spell_id = "
         "$2",
@@ -276,7 +327,7 @@ bool CharacterDao::hasSpell(int characterId, int spellId) const {
 }
 
 void CharacterDao::learnSpell(int characterId, int spellId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     exec_params(work, "INSERT INTO character_spell (character_id, spell_id) "
                      "VALUES ($1, $2) ON CONFLICT DO NOTHING",
                      characterId, spellId);
@@ -284,27 +335,15 @@ void CharacterDao::learnSpell(int characterId, int spellId) {
 }
 
 void CharacterDao::forgetSpell(int characterId, int spellId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     exec_params(work, "DELETE FROM character_spell WHERE character_id = $1 AND "
                      "spell_id = $2",
                      characterId, spellId);
     work.commit();
 }
 
-std::vector<int> CharacterDao::spellsOf(int characterId) const {
-    pqxx::nontransaction tx(conn_);
-    const pqxx::result rows = exec_params(tx, 
-        "SELECT spell_id FROM character_spell WHERE character_id = $1 "
-        "ORDER BY spell_id",
-        characterId);
-    std::vector<int> out;
-    out.reserve(rows.size());
-    for (const auto& r : rows) out.push_back(r[0].as<int>());
-    return out;
-}
-
 void CharacterDao::addArtifact(int characterId, int artifactId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     exec_params(work, "INSERT INTO character_artifact (character_id, "
                      "artifact_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
                      characterId, artifactId);
@@ -312,42 +351,16 @@ void CharacterDao::addArtifact(int characterId, int artifactId) {
 }
 
 void CharacterDao::removeArtifact(int characterId, int artifactId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     exec_params(work, "DELETE FROM character_artifact WHERE character_id = $1 "
                      "AND artifact_id = $2",
                      characterId, artifactId);
     work.commit();
 }
 
-std::vector<int> CharacterDao::artifactsOf(int characterId) const {
-    pqxx::nontransaction tx(conn_);
-    const pqxx::result rows = exec_params(tx, 
-        "SELECT artifact_id FROM character_artifact WHERE character_id = $1 "
-        "ORDER BY artifact_id",
-        characterId);
-    std::vector<int> out;
-    out.reserve(rows.size());
-    for (const auto& r : rows) out.push_back(r[0].as<int>());
-    return out;
-}
-
-std::vector<std::pair<int, int>>
-CharacterDao::artifactSlotsOf(int characterId) const {
-    pqxx::nontransaction tx(conn_);
-    const pqxx::result rows = exec_params(tx,
-        "SELECT slot_id, artifact_id FROM character_artifact "
-        "WHERE character_id = $1 AND slot_id IS NOT NULL ORDER BY slot_id",
-        characterId);
-    std::vector<std::pair<int, int>> out;
-    out.reserve(rows.size());
-    for (const auto& r : rows)
-        out.emplace_back(r[0].as<int>(), r[1].as<int>());
-    return out;
-}
-
 void CharacterDao::equipArtifact(int characterId, int artifactId,
                                  int slotId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     exec_params(work, "UPDATE character_artifact SET slot_id = $3 "
                       "WHERE character_id = $1 AND artifact_id = $2",
                 characterId, artifactId, slotId);
@@ -355,7 +368,7 @@ void CharacterDao::equipArtifact(int characterId, int artifactId,
 }
 
 void CharacterDao::unequipArtifact(int characterId, int artifactId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     exec_params(work, "UPDATE character_artifact SET slot_id = NULL "
                       "WHERE character_id = $1 AND artifact_id = $2",
                 characterId, artifactId);
@@ -363,7 +376,7 @@ void CharacterDao::unequipArtifact(int characterId, int artifactId) {
 }
 
 void CharacterDao::addHorse(int characterId, int horseId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     exec_params(work, "INSERT INTO character_horse (character_id, horse_id) "
                      "VALUES ($1, $2) ON CONFLICT DO NOTHING",
                      characterId, horseId);
@@ -371,27 +384,15 @@ void CharacterDao::addHorse(int characterId, int horseId) {
 }
 
 void CharacterDao::removeHorse(int characterId, int horseId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     exec_params(work, "DELETE FROM character_horse WHERE character_id = $1 AND "
                      "horse_id = $2",
                      characterId, horseId);
     work.commit();
 }
 
-std::vector<int> CharacterDao::horsesOf(int characterId) const {
-    pqxx::nontransaction tx(conn_);
-    const pqxx::result rows = exec_params(tx, 
-        "SELECT horse_id FROM character_horse WHERE character_id = $1 "
-        "ORDER BY horse_id",
-        characterId);
-    std::vector<int> out;
-    out.reserve(rows.size());
-    for (const auto& r : rows) out.push_back(r[0].as<int>());
-    return out;
-}
-
 void CharacterDao::equip(int characterId, int slotId, int itemInstanceId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     exec_params(work, "INSERT INTO character_equipment (character_id, "
                      "equipment_slot_id, item_instance_id) VALUES ($1, $2, "
                      "$3) ON CONFLICT (character_id, equipment_slot_id) DO "
@@ -401,25 +402,11 @@ void CharacterDao::equip(int characterId, int slotId, int itemInstanceId) {
 }
 
 void CharacterDao::unequip(int characterId, int slotId) {
-    pqxx::work work(conn_);
+    pqxx::work work(conn());
     exec_params(work, "DELETE FROM character_equipment WHERE character_id = $1 "
                      "AND equipment_slot_id = $2",
                      characterId, slotId);
     work.commit();
-}
-
-std::vector<std::pair<int, int>>
-CharacterDao::equipmentOf(int characterId) const {
-    pqxx::nontransaction tx(conn_);
-    const pqxx::result rows = exec_params(tx, 
-        "SELECT equipment_slot_id, item_instance_id FROM character_equipment "
-        "WHERE character_id = $1 ORDER BY equipment_slot_id",
-        characterId);
-    std::vector<std::pair<int, int>> out;
-    out.reserve(rows.size());
-    for (const auto& r : rows)
-        out.emplace_back(r[0].as<int>(), r[1].as<int>());
-    return out;
 }
 
 }  // namespace repository
