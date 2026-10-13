@@ -9,7 +9,7 @@ namespace game {
 namespace {
 
 // Поиск справочной записи по имени. Нужен, чтобы не завязывать правила на
-// числовые id классов/типов (они приходят из seed-данных).
+// числовые id классов/типов (они приходят из справочных таблиц).
 template <typename T>
 const T* byName(const std::vector<T>& items, const std::string& name) {
     for (const auto& item : items)
@@ -17,7 +17,7 @@ const T* byName(const std::vector<T>& items, const std::string& name) {
     return nullptr;
 }
 
-// Имя базовой (первой) ступени навыка в seed: «Основы …».
+// Имя базовой (первой) ступени навыка в справочнике: «Основы …».
 constexpr const char* kBaseSkillPrefix = "Основы ";
 
 }  // namespace
@@ -26,8 +26,8 @@ CharacterService::CharacterService(repository::CharacterDao& dao,
                                    const repository::Catalog& cat)
     : dao_(dao), cat_(cat) {}
 
-std::vector<int> CharacterService::grantPackage(int characterId,
-                                                int classId) const {
+std::vector<int> CharacterService::grantPackage(
+    pqxx::transaction_base& tx, int characterId, int classId) const {
     // Стартовый пакет класса: талант-основа (Фундаментальный без предпосылок)
     // и основы базовых навыков (Основной, имя начинается с «Основы »). У Мага
     // это только «1-ый магический навык» — круги выдаются отдельно, по выбору.
@@ -43,31 +43,26 @@ std::vector<int> CharacterService::grantPackage(int characterId,
         const bool skillBase = basic && skill.typeId == basic->id &&
                                skill.name.rfind(kBaseSkillPrefix, 0) == 0;
         if (!talentBase && !skillBase) continue;
-        dao_.learnSkill(characterId, skill.id);
+        dao_.learnSkill(tx, characterId, skill.id);
         granted.push_back(skill.id);
     }
     return granted;
 }
 
-void CharacterService::recomputeLevel(model::CharacterSheet& sheet) const {
-    // Уровень — производный кэш: сумма потраченных очков по всем веткам.
-    refreshLevel(sheet);
-    dao_.updateCharacter(sheet.character);
-}
-
 void CharacterService::fillSheet(model::CharacterSheet& sheet) const {
-    const int id = sheet.character.id;
-    sheet.items = dao_.itemsOf(id);
-    for (const auto& [slotId, instanceId] : dao_.equipmentOf(id))
-        sheet.equipment.emplace(slotId, instanceId);
-    sheet.skillIds = dao_.skillsOf(id);
-    sheet.spellIds = dao_.spellsOf(id);
-    sheet.artifactIds = dao_.artifactsOf(id);
-    for (const auto& [slotId, artifactId] : dao_.artifactSlotsOf(id))
-        sheet.artifactSlots.emplace(slotId, artifactId);
-    sheet.horseIds = dao_.horsesOf(id);
-    for (const auto& [classId, spent] : dao_.branchPointsOf(id))
-        sheet.branchPoints.emplace(classId, spent);
+    // Все составляющие листа читаются одним заходом: 3 запроса вместо восьми.
+    const repository::SheetParts parts =
+        dao_.loadSheetParts(sheet.character.id);
+    sheet.items = std::move(parts.items);
+    sheet.equipment.insert(parts.equipment.begin(), parts.equipment.end());
+    sheet.skillIds = parts.skills;
+    sheet.spellIds = parts.spells;
+    sheet.artifactIds = parts.artifacts;
+    sheet.artifactSlots.insert(parts.artifactSlots.begin(),
+                               parts.artifactSlots.end());
+    sheet.horseIds = parts.horses;
+    sheet.branchPoints.insert(parts.branchPoints.begin(),
+                              parts.branchPoints.end());
     refreshCircles(sheet, cat_);
 }
 
@@ -79,14 +74,17 @@ CharacterService::createCharacter(const model::Character& character) {
 
     model::CharacterSheet sheet;
     sheet.character = character;
-    sheet.character.id = dao_.createCharacter(character);
-
-    // Стартовый пакет и первое очко в родной ветке.
-    sheet.skillIds = grantPackage(sheet.character.id, *character.classId);
+    // Создание персонажа — одна транзакция «всё или ничего»: строка
+    // персонажа, стартовый пакет, очко ветки и кэш уровня пишутся вместе.
+    pqxx::work tx(dao_.connection());
+    sheet.character.id = dao_.createCharacter(tx, character);
+    sheet.skillIds = grantPackage(tx, sheet.character.id, *character.classId);
     sheet.branchPoints[*character.classId] = 1;
-    dao_.addBranchPoints(sheet.character.id, *character.classId, 1);
+    dao_.addBranchPoints(tx, sheet.character.id, *character.classId, 1);
+    refreshLevel(sheet);        // уровень = сумма очков (1)
+    dao_.updateCharacter(tx, sheet.character);
+    tx.commit();
 
-    recomputeLevel(sheet);    // уровень = сумма очков (1)
     refreshCircles(sheet, cat_);  // круги/мана + флаг выбора начального круга
     return sheet;
 }

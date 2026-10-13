@@ -90,7 +90,8 @@ void TrainingService::fillPrice(const model::CharacterSheet& sheet,
                                 TrainingCheck& check) const {
     const int athanor = athanorWorldId();
     if (skill.worldId != athanor) {
-        // Псевдонорский (Древний) навык: цена в Легендариуме (L).
+        // Не-атанорский навык: цена платится Легендариумом (L) из поля
+        // legendariumCost; если поля нет — цена не задана (навык бесплатен).
         if (skill.legendariumCost) {
             check.cost = skill.legendariumCost;
             check.currency = Currency::Legendarium;
@@ -101,6 +102,9 @@ void TrainingService::fillPrice(const model::CharacterSheet& sheet,
     // Дополнительные навыки (без категории/ступени) бесплатны.
     if (!skill.category || !skill.step) return;
 
+    // Группа цены в training_price: skill_group = "mage" для навыков
+    // класса Мага, иначе "basic" (значения колонки см. V4__skill_training.sql);
+    // навык без classId попадает в группу "basic".
     const std::string group =
         skill.classId && *skill.classId == mageClassId() ? "mage" : "basic";
     const ClassRelation relation =
@@ -113,7 +117,10 @@ void TrainingService::fillPrice(const model::CharacterSheet& sheet,
 
     const model::TrainingPrice* price =
         findPrice(athanor, group, category, *skill.step);
-    if (!price) return;  // нет строки цены — считаем бесплатным
+    // В training_price нет строки для (мир, группа, категория, ступень):
+    // стоимость не регламентируется — обучение проходит бесплатно,
+    // effectiveCategory остаётся заполненной для сообщения.
+    if (!price) return;
 
     if (sheet.character.worldId == athanor) {
         check.cost = price->price;
@@ -159,7 +166,7 @@ TrainingCheck TrainingService::checkSkill(const model::CharacterSheet& sheet,
         }
     }
 
-    // Цена обучения.
+    // Проверка баланса кошелька, которым оплачивается обучение.
     fillPrice(sheet, *skill, check);
     if (check.cost && *check.cost > 0 &&
         balanceFor(sheet, check.currency) < *check.cost) {
@@ -180,21 +187,27 @@ TrainingCheck TrainingService::trainSkill(model::CharacterSheet& sheet,
         repository::byId(cat_.skills, cat_.skillIdx, skillId);
     if (!skill) return check;
 
+    // Лист обновляем всегда, а строку character в БД перезаписываем только
+    // если менялись деньги или очки прокачки (уровень — производный кэш).
+    // Списания и сам навык пишутся одной транзакцией: при сбое обучения
+    // не остаётся частично потраченными деньгами или очками.
     bool dirty = false;
+    pqxx::work tx(dao_.connection());
     if (check.cost && *check.cost > 0) {
         subBalance(sheet, check.currency, *check.cost);
         dirty = true;
     }
     if (check.pointCost && *check.pointCost > 0 && skill->classId) {
-        dao_.addBranchPoints(sheet.character.id, *skill->classId,
+        dao_.addBranchPoints(tx, sheet.character.id, *skill->classId,
                              *check.pointCost);
         sheet.branchPoints[*skill->classId] += *check.pointCost;
         refreshLevel(sheet);
         dirty = true;
     }
-    if (dirty) dao_.updateCharacter(sheet.character);
+    if (dirty) dao_.updateCharacter(tx, sheet.character);
 
-    dao_.learnSkill(sheet.character.id, skillId);
+    dao_.learnSkill(tx, sheet.character.id, skillId);
+    tx.commit();
     sheet.skillIds.push_back(skillId);
     refreshCircles(sheet, cat_);
     return check;
@@ -221,6 +234,8 @@ TrainingCheck TrainingService::checkSpell(const model::CharacterSheet& sheet,
         const std::optional<std::string> name =
             ClassRules::spellRequirementName(athanor, spell->level,
                                              element->name);
+        // Стихия неизвестна справочнику или уровень вне 1..5 —
+        // требование по ней не проверяется.
         if (!name) continue;
         const model::Skill* required = byName(cat_.skills, *name);
         if (required && !sheet.hasSkill(required->id))
