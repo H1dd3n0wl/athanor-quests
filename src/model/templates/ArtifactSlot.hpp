@@ -4,7 +4,7 @@
 
 namespace model {
 
-// 12 слотов артефактов.
+// Слот надевания артефакта (таблица artifact_slot).
 struct ArtifactSlot {
     int id = 0;
     std::string name;

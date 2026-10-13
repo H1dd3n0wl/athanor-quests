@@ -35,6 +35,7 @@ enum RowFields {
     EQUIPMENT_TYPE = 7
 };
 
+// id мира в database/prepared_data/world.csv: 2 = Псевдонор.
 const std::string PSEUDONOR_WORLD_ID = "2";
 const std::string COST_STATUS_NORMAL = "normal";
 

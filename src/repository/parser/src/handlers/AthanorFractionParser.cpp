@@ -21,6 +21,7 @@ enum RowFields {
     DESC = 10
 };
 
+// id мира в database/prepared_data/world.csv: 1 = Атанор.
 const std::string ATHANOR_WORLD_ID = "1";
 
 void AthanorFractionParser::parseRow(const std::vector<std::string>& row) {

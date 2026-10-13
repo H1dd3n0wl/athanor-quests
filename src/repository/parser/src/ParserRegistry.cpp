@@ -20,7 +20,8 @@
 ParserRegistry::ParserRegistry() : loader_(json_for_loader_) {
     // Фракции парсятся первыми: парсеры существ и предметов ссылаются
     // на фракции через getOrCreateIdByName и должны переиспользовать
-    // уже существующие полные строки, а не создавать пустые заглушки.
+    // уже существующие полные строки, а не добавить строку-заглушку
+    // (только id и name, остальные колонки пустые).
     load_athanor_fractions_parser();
     load_pseudonor_fractions_parser();
 

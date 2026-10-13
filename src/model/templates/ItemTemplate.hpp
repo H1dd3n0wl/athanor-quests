@@ -15,6 +15,8 @@ struct ItemTemplate {
     int worldId = 0;
     std::string name;
     std::optional<int> cost;
+    // cost_status из CSV: пометка цены («Не продается», «Договорная цена»,
+    // …); при пустом cost в карточке не выводится.
     std::string costStatus;
     int rarityId = 0;
     // Тип экипировки (equipment_type: Helmet/Chest/Legs/Boots/Weapon/

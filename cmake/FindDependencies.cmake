@@ -38,7 +38,7 @@ endif()
 
 include(FetchContent)
 
-# rapidcsv: тег фиксирует версию (раньше был master — невоспроизводимо).
+# rapidcsv: GIT_TAG фиксирует версию, чтобы сборка была воспроизводимой.
 # OVERRIDE_FIND_PACKAGE отдаёт предпочтение системному пакету, если он есть.
 FetchContent_Declare(
   rapidcsv

@@ -13,6 +13,7 @@ PseudonorSpellParser::PseudonorSpellParser(
 
 enum RowFields { NAME = 0, ELEMENTS = 1, TYPE = 2, LEVEL = 3, DESC = 4 };
 
+// id мира в database/prepared_data/world.csv: 2 = Псевдонор.
 const std::string PSEUDONOR_WORLD_ID = "2";
 const std::string ELEMENT_DELIMITER = " + ";
 

@@ -12,7 +12,8 @@
 -- Миграция повторяема (как V2): ALTER через IF EXISTS / DO-блоки.
 -- =====================================================================
 
--- Прежний общий баланс money трактуем как баланс Атанора (рр).
+-- Баланс money (рр) переименовывается в money_pp: у персонажа два
+-- независимых баланса — pp (Атанор) и cc (Псевдонор).
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.columns
@@ -23,7 +24,8 @@ BEGIN
 END
 $$;
 
--- Родной класс (у старых строк NULL; новые персонажи создаются только с ним).
+-- Родной класс. Колонка добавляется без DEFAULT, поэтому у существующих
+-- строк значение NULL (новые персонажи создаются только с ним).
 ALTER TABLE character ADD COLUMN IF NOT EXISTS class_id
     INTEGER REFERENCES character_class (id);
 
@@ -40,7 +42,7 @@ ALTER TABLE character ADD COLUMN IF NOT EXISTS mana
 -- Потраченные очки прокачки по веткам (ветка = класс навыка). Уровень —
 -- кэш суммы spent по всем веткам (создание: 1 очко -> уровень 1;
 -- полный набор 10+10+10+15 -> уровень 45). Пул (10/10/10/15) — константа
--- правил в game/ClassRules (этап 3.2), в БД не хранится.
+-- правил в game/ClassRules, в БД не хранится.
 CREATE TABLE IF NOT EXISTS character_branch_points (
     character_id INTEGER NOT NULL REFERENCES character (id) ON DELETE CASCADE,
     class_id     INTEGER NOT NULL REFERENCES character_class (id),

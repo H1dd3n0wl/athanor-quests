@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS equipment_slot (
     name TEXT NOT NULL UNIQUE
 );
 
--- Для БД, где таблицы уже созданы без UNIQUE (ранние версии миграции).
+-- Ограничение добавляется, только если его ещё нет (повторяемость миграции).
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint
@@ -47,7 +47,10 @@ BEGIN
 END
 $$;
 
--- Фиксированный набор словарей.
+-- Фиксированный набор словарей. equipment_type дублируется в
+-- database/prepared_data/equipment_type.csv: load_prepared_data очищает
+-- equipment_type и загружает CSV с теми же id. В prepared_data нет
+-- equipment_slot — этот словарь живёт только из этой миграции.
 INSERT INTO equipment_slot (name) VALUES
     ('Helmet'), ('Chest'), ('Legs'), ('Boots'), ('Weapon'), ('Shield')
 ON CONFLICT (name) DO NOTHING;

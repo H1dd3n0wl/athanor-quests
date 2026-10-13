@@ -12,6 +12,7 @@ PseudonorArtifactParser::PseudonorArtifactParser(
 
 enum RowFields { NAME = 0, SLOT = 1, GROUP = 2, DESC = 3 };
 
+// id мира в database/prepared_data/world.csv: 2 = Псевдонор.
 const std::string PSEUDONOR_WORLD_ID = "2";
 
 void PseudonorArtifactParser::parseRow(const std::vector<std::string>& row) {
@@ -29,6 +30,8 @@ void PseudonorArtifactParser::parseRow(const std::vector<std::string>& row) {
         group_id = artifactGroupTable_->getOrCreateIdByName(group);
     }
 
+    // rarity_id пуст → NULL: редкость псевдонорских артефактов в seed
+    // не задана (колонки «Легендарность» в seed-файле нет).
     resultTable_->appendRow({std::to_string(cur_id), PSEUDONOR_WORLD_ID, name,
                              std::to_string(slot_id), "",
                              group_id == 0 ? "" : std::to_string(group_id),

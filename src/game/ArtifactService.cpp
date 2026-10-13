@@ -26,6 +26,8 @@ ArtifactStatus ArtifactService::equip(model::CharacterSheet& sheet,
     if (!sheet.hasArtifact(artifactId)) return ArtifactStatus::NotOwned;
 
     // Слот берётся у шаблона; занятость — любым другим артефактом.
+    // Линейный обход вместо прямого find по слоту: так проверка отличает
+    // «занят другим артефактом» от «уже надет этим» (AlreadyEquipped).
     for (const auto& [slotId, holderId] : sheet.artifactSlots) {
         if (slotId != artifact->slotId) continue;
         if (holderId == artifactId) return ArtifactStatus::AlreadyEquipped;

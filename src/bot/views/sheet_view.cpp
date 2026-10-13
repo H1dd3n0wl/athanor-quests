@@ -69,7 +69,7 @@ std::string sheetCard(const repository::Catalog& cat,
         << className(cat, ch.classId) << "]\n";
     out << "Уровень: " << ch.level << ", мана: " << ch.mana << "/"
         << sheet.maxMana() << "\n";
-    // Обе валюты + Легендариум: балансы независимы, показываем всё.
+    // Три валюты (рр, сс, L) независимы — показываем все.
     out << "Деньги: " << ch.moneyPp << " рр, " << ch.moneyCc << " сс, "
         << ch.legendariumAmount << " L\n";
     if (!sheet.branchPoints.empty()) {

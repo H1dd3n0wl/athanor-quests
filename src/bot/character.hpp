@@ -21,7 +21,7 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
                        const repository::Catalog& cat);
 
 // Текст, введённый при ожидании имени нового персонажа (вызывается из
-// BotApp::onText при Input::CharName).
+// текстового обработчика BotApp::registerHandlers при Input::CharName).
 void handleNameInput(TgBot::Bot& tg, SessionStore& sessions,
                      const repository::Catalog& cat,
                      TgBot::Message::Ptr message);

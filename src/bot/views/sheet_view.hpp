@@ -8,8 +8,8 @@
 
 namespace bot::views {
 
-// Лист персонажа: уровень, мана, деньги (обе валюты + Легендариум), очки
-// прокачки по веткам, навыки/заклинания/артефакты/лошади и экипировка по
+// Лист персонажа: уровень, мана, деньги (рр, сс, Легендариум), потраченные
+// очки прокачки по веткам, навыки/заклинания/артефакты/лошади и экипировка по
 // слотам. Ид-списки разворачиваются в имена через Catalog.
 std::string sheetCard(const repository::Catalog& cat,
                       const model::CharacterSheet& sheet);
@@ -21,7 +21,7 @@ std::string equipmentBlock(const repository::Catalog& cat,
 
 // Страница списка: заголовок + строки + подвал «стр. X/Y» (если страниц
 // больше одной). Пагинация текстовая; переходы между страницами —
-// колбэки-кнопки в задачах C2/D1.
+// колбэки-кнопки с префиксом "wiki:" (см. wiki.cpp).
 std::string listPage(const std::string& title,
                      const std::vector<std::string>& lines,
                      std::size_t page, std::size_t pageSize);

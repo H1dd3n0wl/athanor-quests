@@ -12,10 +12,10 @@ namespace game {
 // Отношение ветки навыка к родному классу персонажа.
 enum class ClassRelation { Native, Foreign, Hostile };
 
-// Константы и производные правила классов/навыков из энциклопедии, общие
-// для CharacterService и TrainingService. Числовые id классов взяты из seed
-// (database/prepared_data/character_class.csv: 1 Воин, 2 Маг, 3 Технарь,
-// 4 Плут) — как и в остальных демонстрациях проекта.
+// Константы и производные правила классов/навыков из энциклопедии;
+// используются CharacterService, TrainingService и клиентами (bot, demo).
+// Числовые id классов совпадают с database/prepared_data/character_class.csv:
+// 1 Воин, 2 Маг, 3 Технарь, 4 Плут.
 class ClassRules {
 public:
     static constexpr int kWarrior = 1;
@@ -32,8 +32,9 @@ public:
     // Стоимость навыка в очках прокачки: «Основной» — 1, прочие — 0.
     static int pointCost(int skillTypeId, int basicTypeId);
 
-    // Сдвиг категории по отношению и типу навыка (в родной ветке 0):
-    // базовый +1/+3, талант +2/+4, маг +1/+2 (чужой/враждебный).
+    // Сдвиг эффективной категории поверх родной (0 в родной ветке);
+    // пары «чужой/враждебный»: базовый навык +1/+3,
+    // талант (Фундаментальный) +2/+4, навыки Мага +1/+2.
     static int categoryShift(const model::Skill& skill, ClassRelation relation,
                              int fundamentalTypeId);
 

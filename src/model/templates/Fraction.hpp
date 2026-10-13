@@ -4,7 +4,9 @@
 
 namespace model {
 
-// Игровая фракция: ресурсы, отношение к миру, место и столица.
+// Фракция мира: race, числовые показатели money/power/magic/tech/friendship/
+// resources, place (регион), capital, description. В карточке бота money
+// не выводится.
 struct Fraction {
     int id = 0;
     int worldId = 0;
