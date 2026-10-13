@@ -1,6 +1,7 @@
 #include "training.hpp"
 
 #include "CatalogQuery.hpp"
+#include "keyboards.hpp"
 #include "views/catalog_views.hpp"
 #include "views/sheet_view.hpp"
 
@@ -12,8 +13,7 @@ namespace bot::train {
 
 namespace {
 
-// Вид выбранного обучения: «s» — навык, «p» — заклинание (в данных
-// колбэка и в Session::trainSkillId: заклинание хранится со знаком минус).
+// Имя валюты для вывода: «рр», «сс», «L» (пусто для Currency::None).
 std::string currencyName(game::Currency currency) {
     switch (currency) {
         case game::Currency::Pp: return "рр";
@@ -34,14 +34,6 @@ std::string spellName(const repository::Catalog& cat, int id) {
     const model::Spell* spell =
         repository::byId(cat.spells, cat.spellIdx, id);
     return spell ? spell->name : "?";
-}
-
-std::shared_ptr<TgBot::InlineKeyboardButton> cbButton(const std::string& data,
-                                                      const std::string& text) {
-    auto button = std::make_shared<TgBot::InlineKeyboardButton>();
-    button->text = views::truncate(text, 40);
-    button->callbackData = data;
-    return button;
 }
 
 // Кандидаты для выбора: навыки и заклинания, найденные по запросу.
@@ -230,6 +222,8 @@ void registerTraining(CommandBus& bus, TgBot::Bot& tg,
                               &cat](TgBot::CallbackQuery::Ptr query) {
         const std::int64_t chatId = CommandBus::chatIdOf(query);
         const std::string& data = query->data.value_or("");
+        // "tr:pick:s:<id>" — навык, "tr:pick:p:<id>" — заклинание; в
+        // Session::trainSkillId заклинание хранится со знаком минус.
         const bool isSpell = data[8] == 'p';
         const int id = std::stoi(data.substr(10));
         Session& session = sessions.forUser(chatId);

@@ -1,12 +1,14 @@
 // Путь к tables_config.json (ATHANOR_CONFIG_PATH) приходит в load_prepared_data()
-// аргументом; сам слой парсеров (ParserRegistry) в загрузке prepared-данных не
-// участвует — он существует только как офлайн-туллинг для генерации CSV.
+// аргументом. Слой парсеров (ParserRegistry) в загрузке prepared-данных не
+// участвует: он только формирует файлы database/prepared_data/ (бинарник
+// prepare), которые хранятся в репозитории.
 
 #include "init_db.hpp"
 #include "nlohmann/json.hpp"
 #include "rapidcsv.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <set>
@@ -14,6 +16,19 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+void requireDataLayout() {
+    // Относительные пути seed/prepared_data внутри tables_config.json
+    // резолвятся от текущего каталога (соглашение — запуск из build/src).
+    // Проверяем каталог данных заранее: иначе парсер или загрузчик упали бы
+    // с невнятной ошибкой «файл не найден» посреди работы.
+    if (!std::filesystem::exists("../../database"))
+        throw std::runtime_error(
+            "не найден ../../database относительно текущего каталога (" +
+            std::filesystem::current_path().string() +
+            "): бинарники запускайте из build/src — оттуда резолвятся пути "
+            "tables_config.json (см. README)");
+}
 
 pqxx::connection connect_or_throw(const std::string& dsn) {
     try {
@@ -79,8 +94,9 @@ struct TableSpec {
     std::vector<std::string> columns;
 };
 
-/// Собирает таблицы (с колонками) из конфига, чей path указывает на каталог
-/// database/prepared_data/ (сырые seed-файлы с разделителем ';' не трогаем).
+/// Собирает таблицы (с колонками) из конфига, чей path содержит подстроку
+/// "prepared_data" (проверяется значение path из конфига, а не канонический
+/// путь; сырые seed-файлы с разделителем ';' не трогаем).
 std::vector<TableSpec>
 collect_prepared_tables(const nlohmann::json& tables_cfg) {
     std::vector<TableSpec> specs;
@@ -184,7 +200,7 @@ void apply_migration(pqxx::connection& conn, const std::string& filepath) {
 
 /// Загружает подготовленные CSV (database/prepared_data/) в таблицы БД.
 /// Маппинг «таблица -> (path, columns)» берётся из tables_config.json;
-/// грузятся только таблицы, чей path указывает на каталог prepared_data
+/// грузятся только таблицы, чей path содержит подстроку prepared_data
 /// (сырые seed-файлы с разделителем ';' — исходники парсера — не трогаем).
 /// Порядок загрузки вычисляется автоматически из FK схемы БД (см.
 /// build_load_order). После загрузки синхронизирует identity-последовательности

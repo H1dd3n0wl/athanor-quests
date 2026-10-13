@@ -9,6 +9,7 @@
 // абсолютный, инжектится на этапе сборки).
 
 #include "ParserRegistry.hpp"
+#include "init_db.hpp"
 #include "utils/logger.hpp"
 
 #include <exception>
@@ -17,6 +18,9 @@
 
 int main() {
     try {
+        // Запуск из build/src обязателен: пути seed/prepared_data в
+        // tables_config.json относительные (см. init_db.hpp).
+        requireDataLayout();
         utils::log_info(
             "Конвейер подготовки данных: seed_data -> prepared_data");
         ParserRegistry registry;

@@ -1,6 +1,7 @@
 #include "character.hpp"
 
 #include "ClassRules.hpp"
+#include "keyboards.hpp"
 #include "views/catalog_views.hpp"
 #include "views/sheet_view.hpp"
 
@@ -24,14 +25,6 @@ std::string className(const repository::Catalog& cat,
     const model::CharacterClass* cls =
         repository::byId(cat.classes, cat.classIdx, *classId);
     return cls ? cls->name : "—";
-}
-
-std::shared_ptr<TgBot::InlineKeyboardButton> cbButton(const std::string& data,
-                                                      const std::string& text) {
-    auto button = std::make_shared<TgBot::InlineKeyboardButton>();
-    button->text = text;
-    button->callbackData = data;
-    return button;
 }
 
 // Список персонажей игрока с кнопками выбора активного.
@@ -139,6 +132,8 @@ void createFromDraft(TgBot::Bot& tg, SessionStore& sessions,
                      const repository::Catalog& cat,
                      std::int64_t chatId, int classId) {
     Session& session = sessions.forUser(chatId);
+    // Подпись игрока при первом заходе запоминается в /characters; здесь
+    // имя может быть неизвестно — создаём игрока с пустой подписью.
     const int playerId = dao.findOrCreatePlayer(chatId, "");
 
     model::Character character;
@@ -188,7 +183,7 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
                           "Введите имя нового персонажа:");
     });
 
-    // Лист активного персонажа (D2).
+    // Лист активного персонажа (/character).
     bus.command("character",
                 [&tg, &chars, &cat](TgBot::Message::Ptr message) {
                     const std::int64_t chatId = message->chat->id;
@@ -209,6 +204,7 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
                            &cat](TgBot::CallbackQuery::Ptr query) {
         const std::int64_t chatId = CommandBus::chatIdOf(query);
         const std::string& data = query->data.value_or("");
+        // "csel:" — 5 символов, дальше id персонажа.
         const int characterId = std::stoi(data.substr(5));
         const int playerId = dao.findOrCreatePlayer(chatId, "");
         const auto sheet = chars.selectActive(playerId, characterId);
@@ -227,6 +223,7 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
         const std::int64_t chatId = CommandBus::chatIdOf(query);
         const std::string& data = query->data.value_or("");
         Session& session = sessions.forUser(chatId);
+        // "nc:world:" — 9 символов, дальше id мира.
         session.newCharWorldId = std::stoi(data.substr(9));
         sendClasses(tg, cat, chatId);
     });
@@ -244,6 +241,7 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
                                 &cat](TgBot::CallbackQuery::Ptr query) {
         const std::int64_t chatId = CommandBus::chatIdOf(query);
         const std::string& data = query->data.value_or("");
+        // "nc:circle:" — 10 символов, дальше id начального круга.
         const int skillId = std::stoi(data.substr(10));
         auto sheet = chars.activeSheet(chatId);
         if (!sheet || !sheet->pendingCircleChoice) {
