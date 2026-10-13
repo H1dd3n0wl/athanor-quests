@@ -2,6 +2,8 @@
 
 #include "utils/logger.hpp"
 
+#include <pqxx/pqxx>
+
 #include <cstdint>
 #include <exception>
 #include <string>
@@ -46,17 +48,11 @@ CommandBus::CommandBus(TgBot::Bot& tg) : tg_(tg) {
                     try {
                         it->second(message);
                     } catch (const std::exception& e) {
-                        utils::log_error("Команда /" + name +
-                                         " упала: " + e.what());
-                        reply(tg_, message->chat->id,
-                              "Что-то пошло не так. Попробуйте ещё раз.");
+                        handleFailure("Команда /" + name + " упала",
+                                      message->chat->id, &e);
                     } catch (...) {
-                        // Не std-исключение — пользователю всё равно даём
-                        // понятный ответ, бот не падает.
-                        utils::log_error("Команда /" + name +
-                                         " упала (не std-исключение)");
-                        reply(tg_, message->chat->id,
-                              "Что-то пошло не так. Попробуйте ещё раз.");
+                        handleFailure("Команда /" + name + " упала",
+                                      message->chat->id, nullptr);
                     }
                     return;  // команды не попадают в текстовый обработчик
                 }
@@ -65,15 +61,11 @@ CommandBus::CommandBus(TgBot::Bot& tg) : tg_(tg) {
                 try {
                     textHandler_(message);
                 } catch (const std::exception& e) {
-                    utils::log_error(std::string("Текстовый обработчик упал: ") +
-                                     e.what());
-                    reply(tg_, message->chat->id,
-                          "Что-то пошло не так. Попробуйте ещё раз.");
+                    handleFailure("Текстовый обработчик упал",
+                                  message->chat->id, &e);
                 } catch (...) {
-                    utils::log_error(
-                        "Текстовый обработчик упал (не std-исключение)");
-                    reply(tg_, message->chat->id,
-                          "Что-то пошло не так. Попробуйте ещё раз.");
+                    handleFailure("Текстовый обработчик упал",
+                                  message->chat->id, nullptr);
                 }
             }
         }
@@ -93,17 +85,11 @@ CommandBus::CommandBus(TgBot::Bot& tg) : tg_(tg) {
                 try {
                     handler(query);
                 } catch (const std::exception& e) {
-                    utils::log_error("Колбэк " + prefix + " упал: " +
-                                     e.what());
-                    if (const std::int64_t chatId = chatIdOf(query); chatId)
-                        reply(tg_, chatId,
-                              "Что-то пошло не так. Попробуйте ещё раз.");
+                    handleFailure("Колбэк " + prefix + " упал",
+                                  chatIdOf(query), &e);
                 } catch (...) {
-                    utils::log_error("Колбэк " + prefix +
-                                     " упал (не std-исключение)");
-                    if (const std::int64_t chatId = chatIdOf(query); chatId)
-                        reply(tg_, chatId,
-                              "Что-то пошло не так. Попробуйте ещё раз.");
+                    handleFailure("Колбэк " + prefix + " упал",
+                                  chatIdOf(query), nullptr);
                 }
                 return;
             }
@@ -121,6 +107,32 @@ void CommandBus::onText(MessageHandler handler) {
 
 void CommandBus::callback(std::string_view prefix, CallbackHandler handler) {
     callbacks_.emplace_back(std::string(prefix), std::move(handler));
+}
+
+void CommandBus::onBrokenConnection(RecoverHandler handler) {
+    recover_ = std::move(handler);
+}
+
+void CommandBus::handleFailure(std::string_view context,
+                               std::int64_t chatId, const std::exception* e) {
+    const bool broken =
+        e && dynamic_cast<const pqxx::broken_connection*>(e) != nullptr;
+    if (e) {
+        utils::log_error(std::string(context) + ": " + e->what());
+    } else {
+        // Не std-исключение — пользователю всё равно даём понятный ответ,
+        // бот не падает.
+        utils::log_error(std::string(context) + " (не std-исключение)");
+    }
+    std::string userReply = "Что-то пошло не так. Попробуйте ещё раз.";
+    if (broken && recover_) {
+        // Оборванное соединение БД: одна попытка восстановления на сбой.
+        userReply = recover_()
+                        ? "Соединение с базой сбоило, но восстановлено. "
+                          "Повторите команду."
+                        : "База данных временно недоступна. Попробуйте позже.";
+    }
+    if (chatId) reply(tg_, chatId, userReply);
 }
 
 void CommandBus::reply(TgBot::Bot& tg, std::int64_t chatId,

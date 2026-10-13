@@ -28,9 +28,9 @@ constexpr const char* kMenuInventory = "Инвентарь";
 }  // namespace
 
 BotApp::BotApp(const app::Config& cfg)
-    : conn_(connect_or_throw(cfg.pgDsn)),
-      // Схема: V1 только на пустой базе (не идемпотентна), V2–V5 повторяемы.
-      // Пайплайн prepared-данных боту не нужен: он работает с готовой БД.
+    : dsn_(cfg.pgDsn),
+      conn_(connect_or_throw(dsn_)),
+      // Работаем с готовой БД: конвейер подготовки prepared-CSV боту не нужен.
       dao_(conn_),
       characters_(dao_, cat_),
       training_(dao_, cat_),
@@ -38,6 +38,7 @@ BotApp::BotApp(const app::Config& cfg)
       artifacts_(dao_, cat_),
       tg_(cfg.botToken),
       bus_(tg_) {
+    // Схема: V1 только на пустой базе (не идемпотентна), V2–V5 повторяемы.
     {
         // Применение V1 — вне блока nontransaction: pqxx не разрешает
         // открывать work, пока живёт другой объект транзакции.
@@ -64,6 +65,9 @@ BotApp::BotApp(const app::Config& cfg)
               << cat_.spells.size() << " заклинаний.\n";
 
     registerHandlers();
+    // Реакция на обрыв соединения с БД (рестарт postgres и т.п.): шина зовёт
+    // переподключение и сообщает пользователю результат.
+    bus_.onBrokenConnection([this] { return reconnectDb(); });
     wiki::registerWiki(bus_, tg_, sessions_, cat_);
     wiki::registerAliases(bus_, tg_, sessions_, cat_);
     chars::registerCharacter(bus_, tg_, sessions_, characters_, dao_, cat_);
@@ -90,6 +94,22 @@ void BotApp::run() {
     std::cout.flush();
 }
 
+bool BotApp::reconnectDb() {
+    // Вызывается только после pqxx::broken_connection: подменяем соединение
+    // новым (move-assignment закрывает старое; конструктор pqxx поднимает
+    // соединение сразу и бросает при ошибке). Объект conn_ при этом
+    // сохраняет идентичность — ссылки DAO и сервисов остаются валидными.
+    try {
+        conn_ = pqxx::connection(dsn_);
+        utils::log_info("Соединение с БД восстановлено.");
+        return true;
+    } catch (const std::exception& e) {
+        utils::log_error(std::string("Переподключение к БД не удалось: ") +
+                         e.what());
+        return false;
+    }
+}
+
 void BotApp::registerHandlers() {
     bus_.command("start", [this](TgBot::Message::Ptr message) {
         Session& session = sessions_.forUser(message->chat->id);
@@ -112,8 +132,8 @@ void BotApp::registerHandlers() {
             "Инвентарь: /inventory, /give, /artifacts, /wallet.");
     });
 
-    // Текст без команды: либо кнопка главного меню, либо заглушка раздела
-    // (полноценные экраны появятся с задачами C/D/E).
+    // Текст без команды: либо кнопка главного меню (установка раздела +
+    // подсказка команд), либо ответ-заглушка.
     bus_.onText([this](TgBot::Message::Ptr message) {
         Session& session = sessions_.forUser(message->chat->id);
         if (session.awaiting == Input::SearchQuery) {
