@@ -32,6 +32,13 @@ public:
 
     std::vector<model::Character> charactersOf(int playerId) const;
 
+    // Удаляет персонажа (только своего): связанные строки — инвентарь,
+    // навыки, заклинания, артефакты, лошади, экипировка — уходят каскадом
+    // ON DELETE CASCADE, выбор активного персонажа сбрасывается сам
+    // (FK player.active_character_id — ON DELETE SET NULL).
+    // false — персонажа нет или он принадлежит другому игроку.
+    bool removeCharacter(int playerId, int characterId);
+
     // Делает персонажа активным у игрока и возвращает его лист.
     std::optional<model::CharacterSheet> selectActive(int playerId,
                                                       int characterId) const;

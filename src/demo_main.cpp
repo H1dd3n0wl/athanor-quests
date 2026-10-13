@@ -459,8 +459,10 @@ int main() {
             }
         }
 
-        dao.removeCharacter(warriorSheet.character.id);
-        dao.removeCharacter(mageSheet.character.id);
+        // Очистка за собой через сервис (с проверкой владельца) — тот же
+        // путь, что и кнопка удаления персонажа в боте.
+        characters.removeCharacter(demoPlayerId, warriorSheet.character.id);
+        characters.removeCharacter(demoPlayerId, mageSheet.character.id);
 
         // Явный сброс буфера: shared libpqxx при выходе процесса падает в
         // __cxa_finalize (double free), поэтому вывод не должен ждать

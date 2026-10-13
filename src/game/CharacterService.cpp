@@ -153,6 +153,14 @@ std::vector<model::Character> CharacterService::charactersOf(
     return dao_.charactersOf(playerId);
 }
 
+bool CharacterService::removeCharacter(int playerId, int characterId) {
+    // Проверка владельца: чужой персонаж недоступен для удаления.
+    const std::optional<model::Character> chr = dao_.getCharacter(characterId);
+    if (!chr || chr->playerId != playerId) return false;
+    dao_.removeCharacter(characterId);
+    return true;
+}
+
 std::optional<model::CharacterSheet> CharacterService::selectActive(
     int playerId, int characterId) const {
     dao_.setActiveCharacter(playerId, characterId);

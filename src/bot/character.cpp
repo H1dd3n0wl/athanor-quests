@@ -53,9 +53,11 @@ void sendCharacters(TgBot::Bot& tg, repository::CharacterDao& dao,
         text << (active ? "✓ " : "  ") << "«" << ch.name << "» [" << ch.id
              << "] " << views::worldName(cat, ch.worldId) << ", "
              << className(cat, ch.classId) << ", ур. " << ch.level << "\n";
+        // Выбор активного + удаление (с подтверждением, см. cdel:/cdgo:).
         keyboard->inlineKeyboard.push_back(
             {cbButton("csel:" + std::to_string(ch.id),
-                      (active ? "✓ " : "") + ch.name)});
+                      (active ? "✓ " : "") + ch.name),
+             cbButton("cdel:" + std::to_string(ch.id), "🗑")});
     }
     tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
 }
@@ -216,6 +218,61 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
         CommandBus::reply(tg, chatId,
                           "Активный персонаж: «" + sheet->character.name +
                               "».\n" + views::sheetCard(cat, *sheet));
+    });
+
+    // Удаление персонажа: запрос → подтверждение → удаление. Префиксы
+    // cdgo:/cdno: не пересекаются с cdel: (шаблонный матчинг — по первому
+    // совпадающему префиксу), поэтому подтверждение не спутать с запросом.
+    bus.callback("cdel:", [&tg, &dao](TgBot::CallbackQuery::Ptr query) {
+        const std::int64_t chatId = CommandBus::chatIdOf(query);
+        const std::string& data = query->data.value_or("");
+        // "cdel:" — 5 символов, дальше id персонажа.
+        const int characterId = std::stoi(data.substr(5));
+        const std::optional<model::Character> ch = dao.getCharacter(characterId);
+        const int playerId = dao.findOrCreatePlayer(chatId, "");
+        if (!ch || ch->playerId != playerId) {
+            CommandBus::reply(tg, chatId,
+                              "Персонаж не найден (устаревшая кнопка?).");
+            return;
+        }
+        auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+        keyboard->inlineKeyboard.push_back(
+            {cbButton("cdgo:" + data.substr(5), "🗑 Да, удалить"),
+             cbButton("cdno:1", "Отмена")});
+        tg.getApi().sendMessage(
+            chatId,
+            "Удалить персонажа «" + ch->name +
+                "»? Инвентарь, навыки, экипировка и артефакты будут "
+                "утеряны. Действие необратимо.",
+            nullptr, nullptr, keyboard);
+    });
+
+    bus.callback("cdno:", [&tg](TgBot::CallbackQuery::Ptr query) {
+        CommandBus::reply(tg, CommandBus::chatIdOf(query),
+                          "Удаление отменено.");
+    });
+
+    // Подтверждение удаления: проверка владельца — в CharacterService.
+    bus.callback("cdgo:", [&tg, &dao, &chars,
+                           &cat](TgBot::CallbackQuery::Ptr query) {
+        const std::int64_t chatId = CommandBus::chatIdOf(query);
+        const std::string& data = query->data.value_or("");
+        // "cdgo:" — 5 символов, дальше id персонажа.
+        const int characterId = std::stoi(data.substr(5));
+        const std::optional<model::Character> ch = dao.getCharacter(characterId);
+        const int playerId = dao.findOrCreatePlayer(chatId, "");
+        const bool removed = chars.removeCharacter(playerId, characterId);
+        if (!removed) {
+            CommandBus::reply(tg, chatId,
+                              "Персонаж не найден (устаревшая кнопка?).");
+            return;
+        }
+        CommandBus::reply(tg, chatId,
+                          "Персонаж «" +
+                              (ch ? ch->name : std::string("?")) +
+                              "» удалён.");
+        // Свежий список — чтобы пользователь сразу видел результат.
+        sendCharacters(tg, dao, chars, cat, chatId, "");
     });
 
     // Шаг диалога: мир → класс.
