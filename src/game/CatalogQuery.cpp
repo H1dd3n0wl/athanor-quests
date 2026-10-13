@@ -1,6 +1,5 @@
 #include "CatalogQuery.hpp"
 
-#include <algorithm>
 #include <cctype>
 #include <string>
 
@@ -8,16 +7,41 @@ namespace game {
 
 namespace {
 
+// Нижний регистр UTF-8: ASCII — через std::tolower, кириллические прописные
+// (U+0410..U+042F А..Я и U+0401 Ё) — в строчные, прочие байты — без
+// изменений. std::tolower в локали C кириллицу не меняет, поэтому она
+// обрабатывается отдельно по кодовым точкам двухбайтовых пар D0/D1 xx.
+std::string lowerUtf8(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        const unsigned char b = static_cast<unsigned char>(s[i]);
+        if (b >= 0xD0 && b <= 0xD1 && i + 1 < s.size()) {
+            const unsigned char b1 = static_cast<unsigned char>(s[i + 1]);
+            if ((b1 & 0xC0) == 0x80) {  // двухбайтовая кириллическая пара
+                const unsigned cp = ((b & 0x1F) << 6) | (b1 & 0x3F);
+                unsigned lower = cp;
+                if (cp >= 0x410 && cp <= 0x42F)
+                    lower = cp + 0x20;  // А..Я -> а..я
+                else if (cp == 0x401)
+                    lower = 0x451;  // Ё -> ё
+                if (lower != cp) {
+                    out += static_cast<char>(0xC0 | (lower >> 6));
+                    out += static_cast<char>(0x80 | (lower & 0x3F));
+                    ++i;
+                    continue;
+                }
+            }
+        }
+        out += static_cast<char>(std::tolower(b));
+    }
+    return out;
+}
+
 // Регистронезависимое подстроковое совпадение.
 bool contains_ci(const std::string& text, const std::string& needle) {
     if (needle.empty()) return true;
-    const auto to_lower = [](unsigned char c) { return std::tolower(c); };
-    std::string lower_text(text.size(), '\0');
-    std::string lower_needle(needle.size(), '\0');
-    std::transform(text.begin(), text.end(), lower_text.begin(), to_lower);
-    std::transform(needle.begin(), needle.end(), lower_needle.begin(),
-                   to_lower);
-    return lower_text.find(lower_needle) != std::string::npos;
+    return lowerUtf8(text).find(lowerUtf8(needle)) != std::string::npos;
 }
 
 }  // namespace
@@ -68,6 +92,8 @@ findSkills(const repository::Catalog& cat, const std::string& query,
            const SkillFilter& filter) {
     std::vector<const model::Skill*> out;
     for (const auto& skill : cat.skills) {
+        // Навык без указанного класса не фильтруется по classId —
+        // он подходит к любому классу.
         if (filter.classId != 0 && skill.classId &&
             *skill.classId != filter.classId)
             continue;
