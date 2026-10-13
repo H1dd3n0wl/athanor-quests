@@ -1,0 +1,724 @@
+// Юнит-тесты правил game/: ClassRules, CatalogQuery, TrainingService
+// (checkSkill/checkSpell) и EquipmentService (checkEquip/ancientMasteryLevel).
+//
+// Без БД: справочники собираются в памяти (makeCatalog), лист персонажа —
+// makeSheet, CharacterDao создаётся в тестовом режиме (без соединения) —
+// проверяемые пути в БД не обращаются. Мутации (trainSkill/equip/learnSpell)
+// здесь не покрываются: они идут через DAO и требуют PostgreSQL.
+
+#include <gtest/gtest.h>
+
+#include "CatalogQuery.hpp"
+#include "ClassRules.hpp"
+#include "EquipmentService.hpp"
+#include "TrainingService.hpp"
+#include "dao/Catalog.hpp"
+#include "dao/CharacterDao.hpp"
+#include "instances/CharacterSheet.hpp"
+#include "templates/Skill.hpp"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace {
+
+using game::ClassRelation;
+using game::ClassRules;
+using game::Currency;
+using game::EquipStatus;
+using game::TrainingStatus;
+
+// --- Фикстуры -----------------------------------------------------------------
+
+// Справочник-минимум, достаточный для правил классов, обучения и экипировки.
+// id устойчивы к порядку вставки — тесты ссылаются на них явно.
+repository::Catalog makeCatalog() {
+    repository::Catalog cat;
+
+    cat.worlds = {{1, "Атанор"}, {2, "Псевдонор"}};
+    cat.classes = {{1, "Воин"}, {2, "Маг"}, {3, "Технарь"}, {4, "Плут"}};
+    cat.skillTypes = {{1, "Фундаментальный"},
+                      {2, "Основной"},
+                      {3, "Дополнительный"}};
+    cat.elements = {{1, "Воздух"}, {2, "Вода"}};
+    cat.rarities = {{1, "Обычная"},   {2, "Редкая"},    {3, "Эпическая"},
+                    {4, "Легендарная"}, {5, "Мифическая"}, {6, "Единственная"}};
+    // Тип экипировки «Other» намеренно без одноимённого слота.
+    cat.equipmentTypes = {{1, "Шлем"}, {2, "Оружие"}, {3, "Other"}};
+    cat.equipmentSlots = {{1, "Шлем"}, {2, "Оружие"}};
+
+    // Навыки: атанорские (мир 1) и псевдонорские (мир 2, цена в L).
+    model::Skill talent{.id = 101, .worldId = 1, .name = "Удар",
+                        .classId = 1, .typeId = 1, .category = 1, .step = 0};
+    model::Skill basic{.id = 102,     .worldId = 1,  .name = "Мощный удар",
+                       .classId = 1,   .typeId = 2,   .category = 1, .step = 1,
+                       .requiredSkillIds = {101}};
+    model::Skill circle1{.id = 103,  .worldId = 1, .name = "1-ый круг магии Воздуха",
+                         .classId = 2, .typeId = 2, .category = 1, .step = 0};
+    model::Skill pseudonor{.id = 104, .worldId = 2, .name = "Удар тени",
+                           .typeId = 3, .legendariumCost = 3};
+    model::Skill additional{.id = 105, .worldId = 1, .name = "Ремонт",
+                            .classId = 1, .typeId = 3};
+    model::Skill mastery1{.id = 106, .worldId = 2, .name = "Древнее мастерство 1",
+                          .typeId = 3, .legendariumCost = 1};
+    model::Skill mastery2{.id = 107, .worldId = 2, .name = "Древнее мастерство 2",
+                          .typeId = 3, .legendariumCost = 2};
+    model::Skill mastery3{.id = 108, .worldId = 2, .name = "Древнее мастерство 3",
+                          .typeId = 3, .legendariumCost = 3};
+    // Некорректный суффикс после префикса — в уровень мастерства не идёт.
+    model::Skill masteryBad{.id = 109, .worldId = 2,
+                            .name = "Древнее мастерство Q", .typeId = 3};
+    // Уровень выше 5 — выходит за границы правила 1..5.
+    model::Skill masteryHigh{.id = 117, .worldId = 2,
+                             .name = "Древнее мастерство 6", .typeId = 3};
+    model::Skill knowledge1{.id = 110, .worldId = 2,
+                            .name = "Познание Воздуха 1",
+                            .classId = 2, .typeId = 2, .legendariumCost = 2};
+    model::Skill mageNonCircle{.id = 111, .worldId = 1, .name = "Чародейство",
+                               .classId = 2, .typeId = 2, .category = 2,
+                               .step = 0};
+    // Базовый навык без строки в training_price — обучение бесплатно.
+    model::Skill noPriceRow{.id = 112, .worldId = 1, .name = "Забытый навык",
+                            .classId = 1, .typeId = 2, .category = 2,
+                            .step = 3};
+    model::Skill withCustom{.id = 113, .worldId = 1, .name = "Редкий талант",
+                            .typeId = 3,
+                            .customRequirements = {"Нужно одобрение гейммастера"}};
+    model::Skill circle3Air{.id = 114, .worldId = 1,
+                            .name = "3-ий круг магии Воздуха",
+                            .classId = 2, .typeId = 2, .category = 1, .step = 2};
+    model::Skill circle3Water{.id = 115, .worldId = 1,
+                              .name = "3-ий круг магии Воды",
+                              .classId = 2, .typeId = 2, .category = 1, .step = 2};
+    model::Skill knowledge2Water{.id = 116, .worldId = 2,
+                                 .name = "Познание Воды 2",
+                                 .classId = 2, .typeId = 2, .legendariumCost = 2};
+    cat.skills = {talent,  basic,  circle1,     pseudonor, additional,
+                  mastery1, mastery2, mastery3, masteryBad, masteryHigh,
+                  knowledge1, mageNonCircle, noPriceRow, withCustom,
+                  circle3Air, circle3Water, knowledge2Water};
+
+    // Цены: сетка basic/mage по категориям и ступеням (мир Атанора).
+    cat.trainingPrices = {{1, 1, "basic", 1, 0, 10},
+                          {2, 1, "basic", 1, 1, 20},
+                          {3, 1, "mage", 1, 0, 100}};
+
+    // Заклинания: атанорские круги и псевдонорское Познание.
+    cat.spells = {{.id = 201, .worldId = 1, .name = "Удар ветра",
+                   .spellTypeId = 1, .level = 1, .elementIds = {1}},
+                  {.id = 202, .worldId = 1, .name = "Ледяная стрела",
+                   .spellTypeId = 1, .level = 3, .elementIds = {1, 2}},
+                  {.id = 203, .worldId = 2, .name = "Познание воды",
+                   .spellTypeId = 1, .level = 2, .elementIds = {2}}};
+
+    cat.items = {
+        {.id = 301, .worldId = 1, .name = "Стальной меч", .rarityId = 2,
+         .equipmentTypeId = 2, .description = "Прочный меч"},
+        {.id = 302, .worldId = 2, .name = "Меч тени", .rarityId = 3,
+         .equipmentTypeId = 2},
+        {.id = 303, .worldId = 2, .name = "Клинок легенды", .rarityId = 4,
+         .equipmentTypeId = 2},
+        {.id = 304, .worldId = 2, .name = "Кожаный капюшон", .rarityId = 2,
+         .equipmentTypeId = 1},
+        {.id = 305, .worldId = 1, .name = "Зелье лечения", .rarityId = 1},
+        {.id = 306, .worldId = 1, .name = "Чудо-бутылка", .rarityId = 1,
+         .equipmentTypeId = 3},
+    };
+
+    cat.buildIndexes();
+    return cat;
+}
+
+// Единый экземпляр справочника: сервисы держат const& и переживают тесты.
+const repository::Catalog& testCatalog() {
+    static const repository::Catalog cat = makeCatalog();
+    return cat;
+}
+
+// Воин в Атаноре с полным инвентарём (экземпляры 1..7 → шаблоны ниже).
+model::CharacterSheet makeSheet() {
+    model::CharacterSheet sheet;
+    sheet.character.id = 1;
+    sheet.character.worldId = 1;
+    sheet.character.classId = 1;  // Воин
+    sheet.character.name = "Тестовый воин";
+    sheet.character.moneyPp = 1000;
+    sheet.items = {
+        {1, 301, 1, std::nullopt}, {2, 302, 1, std::nullopt},
+        {3, 303, 1, std::nullopt}, {4, 304, 1, std::nullopt},
+        {5, 305, 1, std::nullopt}, {6, 306, 1, std::nullopt},
+        // Экземпляр с несуществующим шаблоном.
+        {7, 999, 1, std::nullopt},
+    };
+    return sheet;
+}
+
+// Есть ли id в списке.
+bool contains(const std::vector<int>& ids, int id) {
+    for (const int v : ids)
+        if (v == id) return true;
+    return false;
+}
+
+}  // namespace
+
+// --- ClassRules ----------------------------------------------------------------
+
+TEST(ClassRulesTest, RelationNativeForeignHostile) {
+    EXPECT_EQ(ClassRules::relation(1, 1), ClassRelation::Native);
+    EXPECT_EQ(ClassRules::relation(2, 2), ClassRelation::Native);
+    // Вражда симметрична: Технарь<->Воин, Плут<->Маг.
+    EXPECT_EQ(ClassRules::relation(1, 3), ClassRelation::Hostile);
+    EXPECT_EQ(ClassRules::relation(3, 1), ClassRelation::Hostile);
+    EXPECT_EQ(ClassRules::relation(2, 4), ClassRelation::Hostile);
+    EXPECT_EQ(ClassRules::relation(4, 2), ClassRelation::Hostile);
+    // Прочие пары — чужая ветка.
+    EXPECT_EQ(ClassRules::relation(1, 2), ClassRelation::Foreign);
+    EXPECT_EQ(ClassRules::relation(1, 4), ClassRelation::Foreign);
+    EXPECT_EQ(ClassRules::relation(2, 1), ClassRelation::Foreign);
+    EXPECT_EQ(ClassRules::relation(0, 1), ClassRelation::Foreign);
+}
+
+TEST(ClassRulesTest, PointPoolMageFifteenOthersTen) {
+    EXPECT_EQ(ClassRules::pointPool(ClassRules::kMage), 15);
+    EXPECT_EQ(ClassRules::pointPool(ClassRules::kWarrior), 10);
+    EXPECT_EQ(ClassRules::pointPool(ClassRules::kTech), 10);
+    EXPECT_EQ(ClassRules::pointPool(ClassRules::kRogue), 10);
+}
+
+TEST(ClassRulesTest, PointCostOnlyForBasicType) {
+    EXPECT_EQ(ClassRules::pointCost(2, 2), 1);  // Основной
+    EXPECT_EQ(ClassRules::pointCost(1, 2), 0);  // Фундаментальный
+    EXPECT_EQ(ClassRules::pointCost(3, 2), 0);  // Дополнительный
+    // Нет типа «Основной» в справочнике — ни один навык не стоит очков.
+    EXPECT_EQ(ClassRules::pointCost(2, 0), 0);
+}
+
+TEST(ClassRulesTest, CategoryShiftTable) {
+    const int fundamental = 1;
+    // Маг: сдвиг не зависит от типа навыка.
+    model::Skill mageSkill;
+    mageSkill.classId = ClassRules::kMage;
+    EXPECT_EQ(ClassRules::categoryShift(mageSkill, ClassRelation::Native,
+                                        fundamental),
+              0);
+    EXPECT_EQ(ClassRules::categoryShift(mageSkill, ClassRelation::Foreign,
+                                        fundamental),
+              1);
+    EXPECT_EQ(ClassRules::categoryShift(mageSkill, ClassRelation::Hostile,
+                                        fundamental),
+              2);
+    // Талант (Фундаментальный): +2 чужой, +4 враждебный.
+    model::Skill talent;
+    talent.typeId = fundamental;
+    EXPECT_EQ(ClassRules::categoryShift(talent, ClassRelation::Native,
+                                        fundamental),
+              0);
+    EXPECT_EQ(ClassRules::categoryShift(talent, ClassRelation::Foreign,
+                                        fundamental),
+              2);
+    EXPECT_EQ(ClassRules::categoryShift(talent, ClassRelation::Hostile,
+                                        fundamental),
+              4);
+    // Базовый навык: +1 чужой, +3 враждебный.
+    model::Skill basic;
+    basic.typeId = 2;
+    EXPECT_EQ(ClassRules::categoryShift(basic, ClassRelation::Foreign,
+                                        fundamental),
+              1);
+    EXPECT_EQ(ClassRules::categoryShift(basic, ClassRelation::Hostile,
+                                        fundamental),
+              3);
+}
+
+TEST(ClassRulesTest, SpellManaCostTable) {
+    EXPECT_EQ(ClassRules::spellManaCost(1), 1);
+    EXPECT_EQ(ClassRules::spellManaCost(2), 3);
+    EXPECT_EQ(ClassRules::spellManaCost(3), 6);
+    EXPECT_EQ(ClassRules::spellManaCost(4), 10);
+    EXPECT_EQ(ClassRules::spellManaCost(5), 15);
+    EXPECT_EQ(ClassRules::spellManaCost(0), 0);
+    EXPECT_EQ(ClassRules::spellManaCost(6), 0);
+}
+
+TEST(ClassRulesTest, SpellRequirementName) {
+    EXPECT_EQ(ClassRules::spellRequirementName(true, 1, "Воздух"),
+              "1-ый круг магии Воздуха");
+    EXPECT_EQ(ClassRules::spellRequirementName(true, 3, "Вода"),
+              "3-ий круг магии Воды");
+    // Уровень вне 1..5 — требования нет.
+    EXPECT_EQ(ClassRules::spellRequirementName(true, 6, "Воздух"),
+              std::nullopt);
+    // Неизвестная стихия — нет ни требования, ни склонения.
+    EXPECT_EQ(ClassRules::spellRequirementName(true, 1, "Лёд"),
+              std::nullopt);
+    // Псевдонор: «Познание <стихия> N».
+    EXPECT_EQ(ClassRules::spellRequirementName(false, 2, "Воздух"),
+              "Познание Воздуха 2");
+}
+
+TEST(ClassRulesTest, IsCircleSkill) {
+    const repository::Catalog& cat = testCatalog();
+    // id 103 — «1-ый круг магии Воздуха», 110 — «Познание Воздуха 1».
+    EXPECT_TRUE(game::isCircleSkill(cat.skills[2], cat));   // 103
+    EXPECT_TRUE(game::isCircleSkill(*repository::byId(
+                     cat.skills, cat.skillIdx, 110), cat));
+    // Магический навык без «круга» и «Познания» — не круг.
+    EXPECT_FALSE(game::isCircleSkill(*repository::byId(
+                     cat.skills, cat.skillIdx, 111), cat));
+    // Навык другого класса — не круг, даже с подходящим именем.
+    model::Skill fake;
+    fake.name = "1-ый круг магии Воздуха";
+    fake.classId = 1;
+    fake.typeId = 2;
+    EXPECT_FALSE(game::isCircleSkill(fake, cat));
+    // Талант Воина (101) — не круг, хотя тип и класс корректны.
+    EXPECT_FALSE(game::isCircleSkill(*repository::byId(
+                     cat.skills, cat.skillIdx, 101), cat));
+}
+
+TEST(ClassRulesTest, RefreshCirclesAndPendingChoice) {
+    const repository::Catalog& cat = testCatalog();
+    // Маг без кругов ждёт выбора начального круга.
+    model::CharacterSheet mage = makeSheet();
+    mage.character.classId = 2;
+    game::refreshCircles(mage, cat);
+    EXPECT_TRUE(mage.circleIds.empty());
+    EXPECT_TRUE(mage.pendingCircleChoice);
+
+    // Выучен круг — выбор сделан.
+    mage.skillIds = {103};
+    game::refreshCircles(mage, cat);
+    EXPECT_EQ(mage.circleIds, (std::vector<int>{103}));
+    EXPECT_FALSE(mage.pendingCircleChoice);
+
+    // Магический навык, не круг, — выбор всё ещё нужен.
+    mage.skillIds = {111};
+    game::refreshCircles(mage, cat);
+    EXPECT_TRUE(mage.circleIds.empty());
+    EXPECT_TRUE(mage.pendingCircleChoice);
+
+    // Не-Маг никогда не ждёт выбор круга.
+    model::CharacterSheet warrior = makeSheet();
+    game::refreshCircles(warrior, cat);
+    EXPECT_FALSE(warrior.pendingCircleChoice);
+}
+
+TEST(ClassRulesTest, RefreshLevelIsBranchPointsSum) {
+    model::CharacterSheet sheet = makeSheet();
+    sheet.character.level = 1;
+    sheet.branchPoints = {{1, 3}, {3, 1}};
+    game::refreshLevel(sheet);
+    EXPECT_EQ(sheet.character.level, 4);
+    EXPECT_EQ(sheet.spentPoints(), 4);
+}
+
+// --- CatalogQuery --------------------------------------------------------------
+
+TEST(CatalogQueryTest, FindItemsMatchesNameAndDescription) {
+    const repository::Catalog& cat = testCatalog();
+    // Регистронезависимо: «МЕЧ» находит «Стальной меч» и «Меч тени»;
+    // «Прочный» находится только по описанию 301.
+    EXPECT_EQ(game::findItems(cat, "МЕЧ").size(), 2u);
+    EXPECT_EQ(game::findItems(cat, "прочный").size(), 1u);
+    EXPECT_EQ(game::findItems(cat, "Броня").size(), 0u);
+}
+
+TEST(CatalogQueryTest, FindItemsEmptyQueryReturnsAll) {
+    const repository::Catalog& cat = testCatalog();
+    EXPECT_EQ(game::findItems(cat, "").size(), cat.items.size());
+}
+
+TEST(CatalogQueryTest, FindItemsWorldAndRarityFilters) {
+    const repository::Catalog& cat = testCatalog();
+    EXPECT_EQ(game::findItems(cat, "", {.worldId = 2}).size(), 3u);   // 302-304
+    EXPECT_EQ(game::findItems(cat, "", {.rarityId = 2}).size(), 2u);  // 301,304
+    // Фильтры сочетаются с запросом: «меч» только в мире 2 — это 302.
+    EXPECT_EQ(game::findItems(cat, "меч", {.worldId = 2}).size(), 1u);
+}
+
+TEST(CatalogQueryTest, FindSkillsFilters) {
+    const repository::Catalog& cat = testCatalog();
+    const auto warriorSkills = game::findSkills(cat, "", {.classId = 1});
+    // Навыки Воина есть, навык без класса проходит любой фильтр,
+    // навыки Мага — отсеяны.
+    bool hasWarrior = false;
+    bool hasClassless = false;
+    bool hasMage = false;
+    for (const auto* skill : warriorSkills) {
+        if (skill->id == 101) hasWarrior = true;
+        if (skill->id == 104) hasClassless = true;
+        if (skill->id == 103) hasMage = true;
+    }
+    EXPECT_TRUE(hasWarrior);
+    EXPECT_TRUE(hasClassless);
+    EXPECT_FALSE(hasMage);
+
+    // По типу: «Фундаментальный» — только талант 101.
+    const auto talents = game::findSkills(cat, "", {.typeId = 1});
+    ASSERT_EQ(talents.size(), 1u);
+    EXPECT_EQ(talents[0]->id, 101);
+}
+
+TEST(CatalogQueryTest, FindSpellsLevelFilter) {
+    const repository::Catalog& cat = testCatalog();
+    EXPECT_EQ(game::findSpells(cat, "", {.level = 1}).size(), 1u);
+    EXPECT_EQ(game::findSpells(cat, "ветра").size(), 1u);
+    EXPECT_EQ(game::findSpells(cat, "воды").size(), 1u);
+}
+
+TEST(CatalogQueryTest, SearchAllSumsCategories) {
+    const repository::Catalog& cat = testCatalog();
+    const game::GlobalSearch all = game::searchAll(cat, "");
+    EXPECT_EQ(all.total(),
+              cat.items.size() + cat.skills.size() + cat.spells.size());
+    EXPECT_EQ(all.items.size(), cat.items.size());
+
+    // «магии» — только в именах трёх кругов (103, 114, 115).
+    const game::GlobalSearch circles = game::searchAll(cat, "магии");
+    EXPECT_EQ(circles.skills.size(), 3u);
+    EXPECT_EQ(circles.total(), 3u);
+
+    EXPECT_EQ(game::searchAll(cat, "Ничего такого").total(), 0u);
+}
+
+// --- TrainingService -----------------------------------------------------------
+
+TEST(TrainingServiceTest, UnknownSkill) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;  // тестовый режим: без соединения
+    game::TrainingService svc(dao, cat);
+
+    const model::CharacterSheet sheet = makeSheet();
+    const game::TrainingCheck check = svc.checkSkill(sheet, 999);
+    EXPECT_EQ(check.status, TrainingStatus::Unknown);
+    EXPECT_FALSE(check.allowed());
+    EXPECT_FALSE(check.cost.has_value());
+}
+
+TEST(TrainingServiceTest, AlreadyKnown) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    sheet.skillIds = {101};
+    EXPECT_EQ(svc.checkSkill(sheet, 101).status,
+              TrainingStatus::AlreadyKnown);
+}
+
+TEST(TrainingServiceTest, MissingPrerequisiteListsRequiredSkills) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    const game::TrainingCheck check = svc.checkSkill(sheet, 102);
+    EXPECT_EQ(check.status, TrainingStatus::MissingPrerequisite);
+    EXPECT_TRUE(contains(check.missingSkillIds, 101));
+
+    // Предпосылка выучена — дальше проверка проходит (цена ниже).
+    sheet.skillIds = {101};
+    EXPECT_TRUE(svc.checkSkill(sheet, 102).allowed());
+}
+
+TEST(TrainingServiceTest, NativeTalentCostsPointsPriceInPp) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    const model::CharacterSheet sheet = makeSheet();
+    const game::TrainingCheck check = svc.checkSkill(sheet, 101);
+    EXPECT_EQ(check.status, TrainingStatus::Ok);
+    // Талант не стоит очков прокачки, цена — basic(cat 1, step 0) = 10 рр.
+    EXPECT_EQ(check.pointCost.value_or(-1), 0);
+    EXPECT_EQ(check.cost.value_or(-1), 10);
+    EXPECT_EQ(check.currency, Currency::Pp);
+    EXPECT_EQ(check.effectiveCategory.value_or(-1), 1);
+}
+
+TEST(TrainingServiceTest, NotEnoughMoney) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    sheet.character.moneyPp = 5;  // цена 10
+    EXPECT_EQ(svc.checkSkill(sheet, 101).status,
+              TrainingStatus::NotEnoughMoney);
+}
+
+TEST(TrainingServiceTest, BasicSkillCostsOnePointWithinPool) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    sheet.skillIds = {101};
+    sheet.branchPoints = {{1, 9}};  // 9 + 1 = 10 <= пула Воина (10)
+    const game::TrainingCheck check = svc.checkSkill(sheet, 102);
+    EXPECT_EQ(check.status, TrainingStatus::Ok);
+    EXPECT_EQ(check.pointCost.value_or(-1), 1);
+    EXPECT_EQ(check.cost.value_or(-1), 20);  // basic(cat 1, step 1)
+}
+
+TEST(TrainingServiceTest, NotEnoughPointsInBranchPool) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    sheet.skillIds = {101};
+    sheet.branchPoints = {{1, 10}};  // пул исчерпан
+    EXPECT_EQ(svc.checkSkill(sheet, 102).status,
+              TrainingStatus::NotEnoughPoints);
+}
+
+TEST(TrainingServiceTest, AdditionalSkillIsFree) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    const model::CharacterSheet sheet = makeSheet();
+    const game::TrainingCheck check = svc.checkSkill(sheet, 105);
+    EXPECT_EQ(check.status, TrainingStatus::Ok);
+    EXPECT_FALSE(check.cost.has_value());
+    EXPECT_EQ(check.pointCost.value_or(-1), 0);
+}
+
+TEST(TrainingServiceTest, MissingPriceRowMeansFree) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    const model::CharacterSheet sheet = makeSheet();
+    // 112: basic, родная категория 2, ступень 3 — строки в training_price нет.
+    const game::TrainingCheck check = svc.checkSkill(sheet, 112);
+    EXPECT_EQ(check.status, TrainingStatus::Ok);
+    EXPECT_FALSE(check.cost.has_value());
+    // Эффективная категория всё равно заполнена для сообщения.
+    EXPECT_EQ(check.effectiveCategory.value_or(-1), 2);
+}
+
+TEST(TrainingServiceTest, PseudonorSkillCostsLegendarium) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    const game::TrainingCheck check = svc.checkSkill(sheet, 104);
+    EXPECT_EQ(check.status, TrainingStatus::NotEnoughMoney);
+    EXPECT_EQ(check.cost.value_or(-1), 3);
+    EXPECT_EQ(check.currency, Currency::Legendarium);
+
+    sheet.character.legendariumAmount = 3;
+    EXPECT_TRUE(svc.checkSkill(sheet, 104).allowed());
+}
+
+TEST(TrainingServiceTest, AthanorSkillTrainedInPseudonorCostsCc) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    sheet.character.worldId = 2;  // Псевдонор: 1 сс = 2 рр, цена 10 рр = 5 сс
+    sheet.character.moneyCc = 4;
+    game::TrainingCheck check = svc.checkSkill(sheet, 101);
+    EXPECT_EQ(check.status, TrainingStatus::NotEnoughMoney);
+    EXPECT_EQ(check.cost.value_or(-1), 5);
+    EXPECT_EQ(check.currency, Currency::Cc);
+
+    sheet.character.moneyCc = 5;
+    EXPECT_TRUE(svc.checkSkill(sheet, 101).allowed());
+}
+
+TEST(TrainingServiceTest, CustomRequirementsNeedGmApproval) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    const model::CharacterSheet sheet = makeSheet();
+    const game::TrainingCheck check = svc.checkSkill(sheet, 113);
+    EXPECT_EQ(check.status, TrainingStatus::Ok);
+    EXPECT_TRUE(check.needsGmApproval());
+    EXPECT_EQ(check.customRequirements.size(), 1u);
+}
+
+TEST(TrainingServiceTest, SpellRequiresCircleSkill) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    // Заклинание 201 (1 уровень, Воздух) требует «1-ый круг магии Воздуха».
+    game::TrainingCheck check = svc.checkSpell(sheet, 201);
+    EXPECT_EQ(check.status, TrainingStatus::MissingPrerequisite);
+    EXPECT_TRUE(contains(check.missingSkillIds, 103));
+
+    sheet.skillIds = {103};
+    check = svc.checkSpell(sheet, 201);
+    EXPECT_EQ(check.status, TrainingStatus::Ok);
+    EXPECT_TRUE(check.allowed());
+    EXPECT_FALSE(check.cost.has_value());
+
+    sheet.spellIds = {201};
+    EXPECT_EQ(svc.checkSpell(sheet, 201).status,
+              TrainingStatus::AlreadyKnown);
+}
+
+TEST(TrainingServiceTest, CrossElementSpellRequiresAllCircles) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    // 202 (3 уровень, Воздух+Вода) требует круги 114 и 115.
+    game::TrainingCheck check = svc.checkSpell(sheet, 202);
+    EXPECT_EQ(check.status, TrainingStatus::MissingPrerequisite);
+    EXPECT_TRUE(contains(check.missingSkillIds, 114));
+    EXPECT_TRUE(contains(check.missingSkillIds, 115));
+
+    sheet.skillIds = {114};
+    check = svc.checkSpell(sheet, 202);
+    EXPECT_EQ(check.status, TrainingStatus::MissingPrerequisite);
+    EXPECT_EQ(check.missingSkillIds.size(), 1u);
+    EXPECT_TRUE(contains(check.missingSkillIds, 115));
+
+    sheet.skillIds = {114, 115};
+    EXPECT_TRUE(svc.checkSpell(sheet, 202).allowed());
+}
+
+TEST(TrainingServiceTest, PseudonorSpellRequiresKnowledge) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    // 203 (мир 2, 2 уровень, Вода) требует «Познание Воды 2» (116).
+    game::TrainingCheck check = svc.checkSpell(sheet, 203);
+    EXPECT_EQ(check.status, TrainingStatus::MissingPrerequisite);
+    EXPECT_TRUE(contains(check.missingSkillIds, 116));
+
+    sheet.skillIds = {116};
+    EXPECT_TRUE(svc.checkSpell(sheet, 203).allowed());
+}
+
+// --- EquipmentService ----------------------------------------------------------
+
+TEST(EquipmentServiceTest, UnknownInstance) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::EquipmentService svc(dao, cat);
+
+    const model::CharacterSheet sheet = makeSheet();
+    EXPECT_EQ(svc.checkEquip(sheet, 999).status, EquipStatus::UnknownItem);
+    // Экземпляр есть, но шаблона 999 в справочнике нет — не экипировка.
+    EXPECT_EQ(svc.checkEquip(sheet, 7).status, EquipStatus::NotEquipment);
+}
+
+TEST(EquipmentServiceTest, NonEquipmentAndNoSlot) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::EquipmentService svc(dao, cat);
+
+    const model::CharacterSheet sheet = makeSheet();
+    // 5 → 305 «Зелье лечения»: у шаблона нет типа экипировки.
+    EXPECT_EQ(svc.checkEquip(sheet, 5).status, EquipStatus::NotEquipment);
+    // 6 → 306: тип есть, но «Other» не имеет одноимённого слота.
+    EXPECT_EQ(svc.checkEquip(sheet, 6).status, EquipStatus::NoSlot);
+}
+
+TEST(EquipmentServiceTest, AthanorItemEquipsWithoutMastery) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::EquipmentService svc(dao, cat);
+
+    const model::CharacterSheet sheet = makeSheet();
+    // 1 → 301 (Атанор, тип Оружие → слот 2): проверка редкости не действует.
+    const game::EquipResult res = svc.checkEquip(sheet, 1);
+    EXPECT_EQ(res.status, EquipStatus::Ok);
+    EXPECT_EQ(res.slotId, 2);
+    EXPECT_FALSE(res.restricted);
+}
+
+TEST(EquipmentServiceTest, PseudonorRareNoMasteryOk) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::EquipmentService svc(dao, cat);
+
+    const model::CharacterSheet sheet = makeSheet();
+    // 4 → 304 (Псевдонор, Редкая): без навыка ранг ≤ 2 допустим.
+    const game::EquipResult res = svc.checkEquip(sheet, 4);
+    EXPECT_EQ(res.status, EquipStatus::Ok);
+    EXPECT_EQ(res.slotId, 1);  // Шлем
+    EXPECT_FALSE(res.restricted);
+}
+
+TEST(EquipmentServiceTest, EpicForbiddenWithoutMastery) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::EquipmentService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    // 2 → 302 (Эпическая): без навыка запрещена вовсе.
+    game::EquipResult res = svc.checkEquip(sheet, 2);
+    EXPECT_EQ(res.status, EquipStatus::ForbiddenRarity);
+    ASSERT_TRUE(res.requiredMastery.has_value());
+    EXPECT_EQ(*res.requiredMastery, 1);
+
+    // Навык «Древнее мастерство 1» — можно, но «с ограничениями».
+    sheet.skillIds = {106};
+    res = svc.checkEquip(sheet, 2);
+    EXPECT_EQ(res.status, EquipStatus::Ok);
+    EXPECT_TRUE(res.restricted);
+}
+
+TEST(EquipmentServiceTest, LegendaryGateByMasteryLevel) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::EquipmentService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    // 3 → 303 (Легендарная, ранг 4): нужен мастерство 2 — даже
+    // с мастерством 1 предмет запрещён.
+    sheet.skillIds = {106};
+    game::EquipResult res = svc.checkEquip(sheet, 3);
+    EXPECT_EQ(res.status, EquipStatus::ForbiddenRarity);
+    ASSERT_TRUE(res.requiredMastery.has_value());
+    EXPECT_EQ(*res.requiredMastery, 2);
+
+    // Мастерство 2: допускается «с ограничениями».
+    sheet.skillIds = {107};
+    res = svc.checkEquip(sheet, 3);
+    EXPECT_EQ(res.status, EquipStatus::Ok);
+    EXPECT_TRUE(res.restricted);
+
+    // Мастерство 3: полный доступ, без ограничений.
+    sheet.skillIds = {108};
+    res = svc.checkEquip(sheet, 3);
+    EXPECT_EQ(res.status, EquipStatus::Ok);
+    EXPECT_FALSE(res.restricted);
+}
+
+TEST(EquipmentServiceTest, AncientMasteryLevelParsesName) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::EquipmentService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    EXPECT_EQ(svc.ancientMasteryLevel(sheet), 0);
+
+    sheet.skillIds = {107};
+    EXPECT_EQ(svc.ancientMasteryLevel(sheet), 2);
+
+    // Берётся максимум по всем выученным навыкам серии.
+    sheet.skillIds = {106, 107, 108};
+    EXPECT_EQ(svc.ancientMasteryLevel(sheet), 3);
+
+    // Некорректный суффикс («Q») и уровень выше 5 игнорируются.
+    sheet.skillIds = {109};
+    EXPECT_EQ(svc.ancientMasteryLevel(sheet), 0);
+    sheet.skillIds = {117};
+    EXPECT_EQ(svc.ancientMasteryLevel(sheet), 0);
+}
