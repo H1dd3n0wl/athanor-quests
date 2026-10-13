@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Валидация схемы и prepared-данных на ЧИСТОЙ базе (Этап 5).
+# Валидация схемы и prepared-данных на ЧИСТОЙ базе: скрипт создаёт
+# временную базу, прогоняет на ней ./demo и выполняет пост-проверки.
 #
 # Исполняемая проверка — ./demo: он применяет миграции V1–V5 на пустой базе,
 # делает COPY database/prepared_data/*.csv, кэширует каталог и прогоняет
@@ -15,11 +16,15 @@
 #
 # Запуск:  ./database/validate.sh
 # DSN:     ATHANOR_PG_DSN (дефолт совпадает с app::Config — aq_db).
+# Требования: собранный build/src/demo; psql в PATH; PostgreSQL 13+
+# (DROP DATABASE ... WITH (FORCE)); права CREATE/DROP DATABASE у
+# пользователя из DSN. Остальные переменные окружения (например
+# ATHANOR_MIGRATIONS_DIR) передаются в demo из текущего окружения.
 # Временная база удаляется всегда (trap), включая случай падения.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DSN="${ATHANOR_PG_DSN:-host=localhost dbname=aq_db user=postgres password=123}"
+DSN="${ATHANOR_PG_DSN:-host=localhost dbname=aq_db user=postgres}"
 DB_NAME="aq_validate_$$"  # уникально для параллельных запусков
 
 fail() {
@@ -65,7 +70,8 @@ psql "$MAINT_DSN" -X -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$DB_NAME\"" \
     || fail "не удалось создать базу (проверьте ATHANOR_PG_DSN и права пользователя)"
 
 echo "== Прогон demo (миграции V1–V5 + COPY prepared + демо-сцены) =="
-# CWD build/src: пути внутри tables_config.json относительные (см. AGENTS.md).
+# CWD build/src: пути внутри tables_config.json относительные и
+# разрешаются от рабочего каталога demo (см. AGENTS.md).
 (cd "$ROOT/build/src" && ATHANOR_PG_DSN="$VAL_DSN" ./demo) \
     || fail "demo завершился с ошибкой — см. вывод выше"
 
