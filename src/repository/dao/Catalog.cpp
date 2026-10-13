@@ -1,11 +1,31 @@
 #include "dao/Catalog.hpp"
 
 #include <optional>
+#include <set>
+#include <stdexcept>
 #include <string>
 
 namespace repository {
 
 namespace {
+
+// Белый список таблиц, допустимых в конкатенируемых запросах ниже: имя
+// таблицы склеивается со строкой SQL, поэтому значение проверяется перед
+// использованием (имена — справочные таблицы V1 «id + name»).
+bool knownSimpleTable(const std::string& table) {
+    static const std::set<std::string> kTables = {
+        "world",         "rarity",         "element",
+        "character_class", "skill_type",   "spell_type",
+        "artifact_slot", "artifact_group", "equipment_slot",
+        "equipment_type"};
+    return kTables.count(table) != 0;
+}
+
+void requireKnownTable(const std::string& table) {
+    if (!knownSimpleTable(table))
+        throw std::invalid_argument(
+            "Catalog: неизвестная таблица справочника: " + table);
+}
 
 // Читает необязательное целое из колонки (SQL NULL -> std::nullopt).
 std::optional<int> opt_int(const pqxx::row& row, const char* col) {
@@ -23,6 +43,7 @@ std::string txt(const pqxx::row& row, const char* col) {
 template <typename T>
 void load_simple(pqxx::work& work, const std::string& table,
                  std::vector<T>& out) {
+    requireKnownTable(table);
     const pqxx::result rows = work.exec("SELECT id, name FROM " + table);
     out.reserve(out.size() + rows.size());
     for (const auto& r : rows)
@@ -33,6 +54,7 @@ void load_simple(pqxx::work& work, const std::string& table,
 template <typename T>
 void load_simple_world(pqxx::work& work, const std::string& table,
                        std::vector<T>& out) {
+    requireKnownTable(table);
     const pqxx::result rows = work.exec("SELECT id, world_id, name FROM " + table);
     out.reserve(out.size() + rows.size());
     for (const auto& r : rows) {

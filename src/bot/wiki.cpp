@@ -1,6 +1,7 @@
 #include "wiki.hpp"
 
 #include "CatalogQuery.hpp"
+#include "keyboards.hpp"
 #include "views/catalog_views.hpp"
 #include "views/sheet_view.hpp"
 
@@ -99,15 +100,6 @@ std::vector<int> categoryIds(const game::GlobalSearch& found,
     return ids;
 }
 
-// Кнопка-строка: callback_data + текст (обрезка под лимит Telegram).
-std::shared_ptr<TgBot::InlineKeyboardButton> cbButton(
-    const std::string& data, const std::string& text) {
-    auto button = std::make_shared<TgBot::InlineKeyboardButton>();
-    button->text = views::truncate(text, 40);
-    button->callbackData = data;
-    return button;
-}
-
 // Сводка: «Найдено N по запросу „...“» + кнопки категорий с результатами.
 void sendSummary(TgBot::Bot& tg, SessionStore& sessions,
                  const repository::Catalog& cat, std::int64_t chatId) {
@@ -197,8 +189,10 @@ void sendCategoryPage(TgBot::Bot& tg, SessionStore& sessions,
 // Карточка записи по id последнего запроса.
 void sendCard(TgBot::Bot& tg, const repository::Catalog& cat,
               std::int64_t chatId, const std::string& code, int id) {
-    // Результаты поиска не пересчитываются: карточка читает Catalog напрямую
-    // по id (запись может быть не из последнего запроса — не страшно).
+    // Результаты поиска не пересчитываются: карточка строится по id из
+    // callback-данных кнопки, поэтому запись может не входить в результаты
+    // последнего запроса (остались кнопки старой выдачи) — на построение
+    // карточки это не влияет, Catalog читается напрямую по id.
     std::string text;
     if (code == "items") {
         const model::ItemTemplate* item =
@@ -271,6 +265,7 @@ void registerWiki(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
 
     bus.callback("wiki:cat:",
                  [&tg, &sessions, &cat](TgBot::CallbackQuery::Ptr query) {
+                     // 9 — длина префикса "wiki:cat:".
                      const auto [code, page] =
                          splitData(query->data.value_or(""), 9);
                      sendCategoryPage(tg, sessions, cat,
@@ -279,6 +274,7 @@ void registerWiki(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
 
     bus.callback("wiki:card:",
                  [&tg, &sessions, &cat](TgBot::CallbackQuery::Ptr query) {
+                     // 10 — длина префикса "wiki:card:".
                      const auto [code, id] =
                          splitData(query->data.value_or(""), 10);
                      sendCard(tg, cat, CommandBus::chatIdOf(query),

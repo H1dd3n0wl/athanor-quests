@@ -1,5 +1,6 @@
 #include "inventory.hpp"
 
+#include "keyboards.hpp"
 #include "views/catalog_views.hpp"
 
 #include <cstdint>
@@ -34,14 +35,6 @@ std::string equipStatusLine(const game::EquipResult& result) {
         }
     }
     return "";
-}
-
-std::shared_ptr<TgBot::InlineKeyboardButton> cbButton(const std::string& data,
-                                                      const std::string& text) {
-    auto button = std::make_shared<TgBot::InlineKeyboardButton>();
-    button->text = text;
-    button->callbackData = data;
-    return button;
 }
 
 // Полный экран инвентаря: экипировка по слотам + ненадетые экземпляры с

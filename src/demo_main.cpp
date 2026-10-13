@@ -13,18 +13,27 @@
 #include <iostream>
 #include <string>
 
+// Демо-сцена (цель demo): миграции → COPY prepared-данных → кэш справочника →
+// игровые сервисы. Сцена состоит из четырёх разделов («Этап 1» … «Этап 4»);
+// комментарии с этими номерами метят разделы сцены, а заголовок «=== Этап 4 …»
+// печатается в выводе (только у раздела 4).
 int main() {
     try {
-        // Конфигурация: conn-строка и каталог миграций берутся из env
-        // (ATHANOR_PG_DSN), путь к tables_config.json инжектится CMake.
+        // Конфигурация: conn-строка и каталог миграций — из env
+        // (ATHANOR_PG_DSN, ATHANOR_MIGRATIONS_DIR); путь к tables_config.json
+        // задаёт макрос ATHANOR_CONFIG_PATH (CMake).
         const app::Config cfg = app::configFromEnv();
+
+        // Запуск из build/src обязателен: пути prepared/seed_data в
+        // tables_config.json относительные (см. init_db.hpp).
+        requireDataLayout();
 
         // Соединение с понятной ошибкой при недоступной БД (см. init_db.hpp).
         pqxx::connection conn = connect_or_throw(cfg.pgDsn);
 
         // Этап 1: схема (справочники + игровое состояние) → данные.
         // V1 не идемпотентна (CREATE TABLE без IF NOT EXISTS), поэтому
-        // применяем её только на пустой базе; V2/V3/V4 повторяемы.
+        // применяем её только на пустой базе; V2–V5 повторяемы.
         // Применение вынесено за пределы nontransaction: pqxx не разрешает
         // открывать work, пока живёт другой объект транзакции.
         bool schema_present = false;
@@ -46,7 +55,8 @@ int main() {
         // Этап 2: справочники полностью кэшируются в память.
         const repository::Catalog cat = repository::loadCatalog(conn);
 
-        // Набор операций DAO для игрового состояния тоже доступен.
+        // DAO игрового состояния: им создают и удаляют демонстрационных
+        // персонажей и их предметы.
         repository::CharacterDao dao(conn);
 
         std::cout << "Загружено справочников: " << cat.items.size()
@@ -147,10 +157,11 @@ int main() {
                       << warriorSheet.character.legendariumAmount << " L\n";
         }
 
-        // Этап 3.4: экипировка и Древнее мастерство. Слот берётся из типа
+        // Экипировка и Древнее мастерство. Слот берётся из типа
         // шаблона; воин уже выучил «Древнее мастерство 1», поэтому
         // Псевдонорские предметы Эпической редкости надеваются «с
-        // ограничениями», а Легендарные пока запрещены.
+        // ограничениями», а Легендарные запрещены (нужно Древнее
+        // мастерство 2).
         game::EquipmentService equipment(dao, cat);
 
         const auto slotName = [&cat](int slotId) {
@@ -171,14 +182,17 @@ int main() {
             return "?";
         };
 
+        // Первый мир справочника — Атанор; его id используем как «домашний».
         const int athanorId = cat.worlds.front().id;
+        // Псевдонор ищем по имени; если его нет в данных, поиск ниже не
+        // найдёт псевдонорские предметы и шаги сцены с ними пропустятся.
         int pseudonorId = athanorId;
         for (const auto& world : cat.worlds)
             if (world.name == "Псевдонор") pseudonorId = world.id;
 
-        // Экземпляры создаются в БД, затем лист перечитывается целиком:
-        // мутации инвентаря (дать/забрать предмет) вынесены в будущий
-        // InventoryService (Этап 4), здесь достаточно свежих данных из БД.
+        // Экземпляры создаются в БД напрямую через DAO (addItemInstance),
+        // затем лист перечитывается целиком (loadSheet) — агрегат
+        // с инвентарём обновляется только из БД.
         int swordInstanceId = 0;
         int sword2InstanceId = 0;
         int potionInstanceId = 0;
@@ -448,9 +462,9 @@ int main() {
         dao.removeCharacter(warriorSheet.character.id);
         dao.removeCharacter(mageSheet.character.id);
 
-        // Явный сброс: буфер не должен зависеть от штатного завершения
-        // процесса (на этой системе libpqxx.so падает в __cxa_finalize,
-        // см. AGENTS.md).
+        // Явный сброс буфера: shared libpqxx при выходе процесса падает в
+        // __cxa_finalize (double free), поэтому вывод не должен ждать
+        // atexit-цепочек.
         std::cout.flush();
     } catch (const std::exception& e) {
         utils::log_error(e.what());

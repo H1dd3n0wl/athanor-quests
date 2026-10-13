@@ -1,6 +1,7 @@
 #include "artifacts.hpp"
 
 #include "CatalogQuery.hpp"
+#include "keyboards.hpp"
 #include "views/catalog_views.hpp"
 
 #include <algorithm>
@@ -22,14 +23,6 @@ std::string artifactName(const repository::Catalog& cat, int artifactId) {
     const model::Artifact* artifact =
         repository::byId(cat.artifacts, cat.artifactIdx, artifactId);
     return artifact ? artifact->name : "?";
-}
-
-std::shared_ptr<TgBot::InlineKeyboardButton> cbButton(const std::string& data,
-                                                      const std::string& text) {
-    auto button = std::make_shared<TgBot::InlineKeyboardButton>();
-    button->text = text;
-    button->callbackData = data;
-    return button;
 }
 
 // Экран артефактов: надетые (по слотам) + свободные с кнопками.
