@@ -33,6 +33,17 @@ std::string circleOrdinal(int level) {
     return level >= 1 && level <= 5 ? kOrdinals[level] : std::string();
 }
 
+// Префиксы имён древних навыков базовой категории I (Pseudonor/Skills.tex,
+// таблица «Цены»: колонки «Физ Сила», «Эксперт по магии», «Зелья»).
+constexpr std::array<const char*, 3> kAncientCategoryOne = {
+    "Физическая сила ", "Эксперт по магии ", "Мастер зельеварения "};
+
+// Префиксы имён всех прочих веточных древних навыков — категории II.
+constexpr std::array<const char*, 7> kAncientCategoryTwo = {
+    "Владение оружием ", "Сопротивление магии ", "Познание ",
+    "Мастер зачарований ", "Сверхсила ", "Истинная скрытность ",
+    "Сопротивление плута "};
+
 }  // namespace
 
 ClassRelation ClassRules::relation(int nativeClassId, int skillClassId) {
@@ -135,6 +146,52 @@ void refreshCircles(model::CharacterSheet& sheet,
 
 void refreshLevel(model::CharacterSheet& sheet) {
     sheet.character.level = sheet.spentPoints();
+}
+
+int ClassRules::perfectionLevel(const model::CharacterSheet& sheet,
+                                const repository::Catalog& cat) {
+    // Уровень совершенствования (Pseudonor/Skills.tex): «изначально 0 и
+    // повышается на единицу за каждый изученный основной навык». Считаем
+    // по древним (Псевдонорским) навыкам типа «Основной» — классовые
+    // ограничения у них нет («Древнее мастерство»/«Древняя подготовка»
+    // тоже в счёт); атанорские навыки не повышают. Показатель вычисляемый,
+    // в БД не хранится.
+    const model::World* pseudonor = byName(cat.worlds, "Псевдонор");
+    const model::SkillType* basic = byName(cat.skillTypes, "Основной");
+    if (!pseudonor || !basic) return 0;
+    int level = 0;
+    for (const int skillId : sheet.skillIds) {
+        const model::Skill* skill =
+            repository::byId(cat.skills, cat.skillIdx, skillId);
+        if (skill && skill->worldId == pseudonor->id &&
+            skill->typeId == basic->id)
+            ++level;
+    }
+    return level;
+}
+
+std::optional<int> ClassRules::ancientBaseCategory(
+    const std::string& skillName) {
+    // Категория I (1) — исключения из таблицы цен; остальные веточные
+    // древние навыки — II (2). Прочие имена (вне таблицы цен) — nullopt.
+    for (const char* prefix : kAncientCategoryOne)
+        if (skillName.rfind(prefix, 0) == 0) return 1;
+    for (const char* prefix : kAncientCategoryTwo)
+        if (skillName.rfind(prefix, 0) == 0) return 2;
+    return std::nullopt;
+}
+
+std::optional<int> ClassRules::ancientStep(const std::string& skillName) {
+    // Ступень — номер в конце имени («Познание Воды 2» → 2); «Древняя
+    // подготовка» и прочие без номера — nullopt.
+    const std::size_t space = skillName.rfind(' ');
+    if (space == std::string::npos) return std::nullopt;
+    const std::string tail = skillName.substr(space + 1);
+    if (tail.empty() ||
+        tail.find_first_not_of("0123456789") != std::string::npos)
+        return std::nullopt;
+    const int step = std::stoi(tail);
+    return step >= 1 ? std::optional<int>(step) : std::nullopt;
 }
 
 }  // namespace game

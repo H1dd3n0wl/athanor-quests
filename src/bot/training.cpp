@@ -24,6 +24,18 @@ std::string currencyName(game::Currency currency) {
     return "";
 }
 
+// Цена проверки одной строкой: «375 сс» (обычная), «2 L», для древних
+// навыков — «375 сс + 2 L», бесплатный курс — «бесплатно».
+std::string priceLine(const game::TrainingCheck& check) {
+    const bool cc = check.cost && *check.cost > 0;
+    const bool l = check.legendariumCost && *check.legendariumCost > 0;
+    std::string out;
+    if (cc) out += std::to_string(*check.cost) + " " + currencyName(check.currency);
+    if (l) out += std::string(out.empty() ? "" : " + ") +
+                   std::to_string(*check.legendariumCost) + " L";
+    return out.empty() ? "бесплатно" : out;
+}
+
 std::string skillName(const repository::Catalog& cat, int id) {
     const model::Skill* skill =
         repository::byId(cat.skills, cat.skillIdx, id);
@@ -107,12 +119,8 @@ void sendCheck(TgBot::Bot& tg, SessionStore& sessions,
     text << "«" << title << "» — проверка обучения:\n";
     switch (check.status) {
         case game::TrainingStatus::Ok:
-            text << "Требования выполнены.";
-            if (check.cost && *check.cost > 0)
-                text << " Цена: " << *check.cost << " "
-                     << currencyName(check.currency) << ".";
-            else
-                text << " Бесплатно.";
+            text << "Требования выполнены."
+                 << " Цена: " << priceLine(check) << ".";
             if (check.pointCost && *check.pointCost > 0)
                 text << " Очки прокачки: " << *check.pointCost << ".";
             text << "\n";
@@ -127,9 +135,8 @@ void sendCheck(TgBot::Bot& tg, SessionStore& sessions,
             text << "\n";
             break;
         case game::TrainingStatus::NotEnoughMoney:
-            text << "Не хватает средств: нужно " << check.cost.value_or(0)
-                 << " " << currencyName(check.currency)
-                 << " (баланс меньше). Пополнение — /wallet.\n";
+            text << "Не хватает средств: цена " << priceLine(check)
+                 << " — баланса не хватило. Пополнение — /wallet.\n";
             break;
         case game::TrainingStatus::NotEnoughPoints:
             text << "Исчерпан пул очков прокачки ветки — дальше навыки "

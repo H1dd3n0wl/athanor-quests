@@ -90,12 +90,32 @@ void TrainingService::fillPrice(const model::CharacterSheet& sheet,
                                 TrainingCheck& check) const {
     const int athanor = athanorWorldId();
     if (skill.worldId != athanor) {
-        // Не-атанорский навык: цена платится Легендариумом (L) из поля
-        // legendariumCost; если поля нет — цена не задана (навык бесплатен).
-        if (skill.legendariumCost) {
-            check.cost = skill.legendariumCost;
-            check.currency = Currency::Legendarium;
-        }
+        // Древний навык (Псевдонор): цена слагается из оплаты обучения
+        // в сс по таблице цен Псевдонора и доплаты Легендариумом
+        // (legendariumCost). Категория сложности берётся из правил
+        // (Pseudonor/Skills.tex): цена для неродного класса такая же,
+        // как для родного, а во враждебной ветке категория на 2 выше
+        // (I→III, II→IV). «Древнее мастерство»/«Древняя подготовка»
+        // в таблице цен не перечислены — платится только Легендариум.
+        if (skill.legendariumCost)
+            check.legendariumCost = skill.legendariumCost;
+
+        const std::optional<int> baseCategory =
+            ClassRules::ancientBaseCategory(skill.name);
+        const std::optional<int> step = ClassRules::ancientStep(skill.name);
+        if (!baseCategory || !step) return;
+
+        const ClassRelation relation =
+            ClassRules::relation(sheet.character.classId.value_or(0),
+                                 skill.classId.value_or(0));
+        const int category =
+            *baseCategory + (relation == ClassRelation::Hostile ? 2 : 0);
+        // Группа цен «basic»: в Псевдоноре цены едины для любой ветки.
+        const model::TrainingPrice* price =
+            findPrice(skill.worldId, "basic", category, *step);
+        if (!price) return;  // строки цены нет — сс-компонента не задана
+        check.cost = price->price;
+        check.currency = Currency::Cc;
         return;
     }
 
@@ -155,21 +175,35 @@ TrainingCheck TrainingService::checkSkill(const model::CharacterSheet& sheet,
         return check;
     }
 
-    // Очки прокачки: только «Основной» (1 очко за ступень); пул — по ветке.
+    // Очки прокачки: только атанорский «Основной» (1 очко за ступень),
+    // пул по ветке. В Псевдоноре система очков упразднена
+    // (Pseudonor/Skills.tex): древние навыки учатся при выполнении
+    // требований и не тратят очки — независимо от мира персонажа.
     const int basic = basicTypeId();
-    check.pointCost = ClassRules::pointCost(skill->typeId, basic);
-    if (*check.pointCost > 0 && skill->classId) {
-        const int pool = ClassRules::pointPool(*skill->classId);
-        if (branchSpent(sheet, *skill->classId) + *check.pointCost > pool) {
-            check.status = TrainingStatus::NotEnoughPoints;
-            return check;
+    if (skill->worldId == athanorWorldId()) {
+        check.pointCost = ClassRules::pointCost(skill->typeId, basic);
+        if (*check.pointCost > 0 && skill->classId) {
+            const int pool = ClassRules::pointPool(*skill->classId);
+            if (branchSpent(sheet, *skill->classId) + *check.pointCost > pool) {
+                check.status = TrainingStatus::NotEnoughPoints;
+                return check;
+            }
         }
+    } else {
+        check.pointCost = std::nullopt;
     }
 
-    // Проверка баланса кошелька, которым оплачивается обучение.
+    // Проверка баланса кошельков, которыми оплачивается обучение: сс
+    // (или рр у атанорских навыков) и, для древних, доплата Легендариумом.
     fillPrice(sheet, *skill, check);
     if (check.cost && *check.cost > 0 &&
         balanceFor(sheet, check.currency) < *check.cost) {
+        check.status = TrainingStatus::NotEnoughMoney;
+        return check;
+    }
+    if (check.legendariumCost && *check.legendariumCost > 0 &&
+        balanceFor(sheet, Currency::Legendarium) <
+            *check.legendariumCost) {
         check.status = TrainingStatus::NotEnoughMoney;
         return check;
     }
@@ -195,6 +229,12 @@ TrainingCheck TrainingService::trainSkill(model::CharacterSheet& sheet,
     pqxx::work tx(dao_.connection());
     if (check.cost && *check.cost > 0) {
         subBalance(sheet, check.currency, *check.cost);
+        dirty = true;
+    }
+    // Доплата Легендариумом у древних навыков — второй платёж той же
+    // транзакции.
+    if (check.legendariumCost && *check.legendariumCost > 0) {
+        subBalance(sheet, Currency::Legendarium, *check.legendariumCost);
         dirty = true;
     }
     if (check.pointCost && *check.pointCost > 0 && skill->classId) {

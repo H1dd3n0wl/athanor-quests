@@ -94,15 +94,24 @@ repository::Catalog makeCatalog() {
     model::Skill knowledge2Water{.id = 116, .worldId = 2,
                                  .name = "Познание Воды 2",
                                  .classId = 2, .typeId = 2, .legendariumCost = 2};
+    // Древний «Основной» категории I, ступень 1 (идёт по правилам цен).
+    model::Skill might1{.id = 118, .worldId = 2, .name = "Физическая сила 1",
+                        .classId = 1, .typeId = 2, .legendariumCost = 1};
     cat.skills = {talent,  basic,  circle1,     pseudonor, additional,
                   mastery1, mastery2, mastery3, masteryBad, masteryHigh,
                   knowledge1, mageNonCircle, noPriceRow, withCustom,
-                  circle3Air, circle3Water, knowledge2Water};
+                  circle3Air, circle3Water, knowledge2Water, might1};
 
-    // Цены: сетка basic/mage по категориям и ступеням (мир Атанора).
+    // Цены: сетка basic/mage по категориям и ступеням (мир Атанора) плюс
+    // строки Псевдонора для древних навыков (полная таблица — в seed).
     cat.trainingPrices = {{1, 1, "basic", 1, 0, 10},
                           {2, 1, "basic", 1, 1, 20},
-                          {3, 1, "mage", 1, 0, 100}};
+                          {3, 1, "mage", 1, 0, 100},
+                          {4, 2, "basic", 1, 1, 250},
+                          {5, 2, "basic", 2, 1, 375},
+                          {6, 2, "basic", 2, 2, 575},
+                          {7, 2, "basic", 3, 1, 500},
+                          {8, 2, "basic", 4, 1, 625}};
 
     // Заклинания: атанорские круги и псевдонорское Познание.
     cat.spells = {{.id = 201, .worldId = 1, .name = "Удар ветра",
@@ -303,6 +312,45 @@ TEST(ClassRulesTest, RefreshCirclesAndPendingChoice) {
     model::CharacterSheet warrior = makeSheet();
     game::refreshCircles(warrior, cat);
     EXPECT_FALSE(warrior.pendingCircleChoice);
+}
+
+// Базовая категория цены древнего навыка по префиксу имени и ступень
+// по суффиксу (Pseudonor/Skills.tex, таблица «Цены»).
+TEST(ClassRulesTest, AncientBaseCategoryAndStepFromName) {
+    // Категория I: физическая сила, эксперт по магии, мастер зельеварения.
+    EXPECT_EQ(ClassRules::ancientBaseCategory("Физическая сила 3").value_or(-1), 1);
+    EXPECT_EQ(ClassRules::ancientBaseCategory("Эксперт по магии 1").value_or(-1), 1);
+    EXPECT_EQ(ClassRules::ancientBaseCategory("Мастер зельеварения 5").value_or(-1), 1);
+    // Категория II: остальные веточные древние навыки.
+    EXPECT_EQ(ClassRules::ancientBaseCategory("Владение оружием 2").value_or(-1), 2);
+    EXPECT_EQ(ClassRules::ancientBaseCategory("Сопротивление магии 4").value_or(-1), 2);
+    EXPECT_EQ(ClassRules::ancientBaseCategory("Познание Воды 1").value_or(-1), 2);
+    EXPECT_EQ(ClassRules::ancientBaseCategory("Мастер зачарований 5").value_or(-1), 2);
+    EXPECT_EQ(ClassRules::ancientBaseCategory("Сверхсила 3").value_or(-1), 2);
+    EXPECT_EQ(ClassRules::ancientBaseCategory("Истинная скрытность 2").value_or(-1), 2);
+    EXPECT_EQ(ClassRules::ancientBaseCategory("Сопротивление плута 1").value_or(-1), 2);
+    // Вне таблицы цен — nullopt: платится только Легендариум.
+    EXPECT_FALSE(ClassRules::ancientBaseCategory("Древнее мастерство 1").has_value());
+    EXPECT_FALSE(ClassRules::ancientBaseCategory("Древняя подготовка").has_value());
+    // Ступень из суффикса имени; без номера — nullopt.
+    EXPECT_EQ(ClassRules::ancientStep("Познание Воды 2").value_or(-1), 2);
+    EXPECT_EQ(ClassRules::ancientStep("Физическая сила 5").value_or(-1), 5);
+    EXPECT_FALSE(ClassRules::ancientStep("Древняя подготовка").has_value());
+    EXPECT_FALSE(ClassRules::ancientStep("Древнее мастерство Q").has_value());
+}
+
+// Уровень совершенствования: считаются только древние «Основной»-
+// навыки; атанорские и древние «Дополнительный» не в счёт. Показатель
+// для любого персонажа, независимо от мира рождения.
+TEST(ClassRulesTest, PerfectionLevelCountsAncientBasicSkills) {
+    const repository::Catalog& cat = testCatalog();
+    model::CharacterSheet sheet = makeSheet();  // Воин из Атанора
+    sheet.skillIds = {102, 104, 106};  // атанорский «Осн.» + древние «Доп.»
+    EXPECT_EQ(game::ClassRules::perfectionLevel(sheet, cat), 0);
+    sheet.skillIds.push_back(110);  // «Познание Воздуха 1» — древний «Осн.»
+    EXPECT_EQ(game::ClassRules::perfectionLevel(sheet, cat), 1);
+    sheet.skillIds.push_back(102);  // атмосферный повтор не должен считаться
+    EXPECT_EQ(game::ClassRules::perfectionLevel(sheet, cat), 1);
 }
 
 TEST(ClassRulesTest, RefreshLevelIsBranchPointsSum) {
@@ -507,13 +555,81 @@ TEST(TrainingServiceTest, PseudonorSkillCostsLegendarium) {
     game::TrainingService svc(dao, cat);
 
     model::CharacterSheet sheet = makeSheet();
+    // Сс-компоненты у вне-табличного древнего навыка нет — платится
+    // только Легендариум (104 «Удар тени», вне таблицы цен).
     const game::TrainingCheck check = svc.checkSkill(sheet, 104);
     EXPECT_EQ(check.status, TrainingStatus::NotEnoughMoney);
-    EXPECT_EQ(check.cost.value_or(-1), 3);
-    EXPECT_EQ(check.currency, Currency::Legendarium);
+    EXPECT_FALSE(check.cost.has_value());
+    EXPECT_EQ(check.legendariumCost.value_or(-1), 3);
 
     sheet.character.legendariumAmount = 3;
     EXPECT_TRUE(svc.checkSkill(sheet, 104).allowed());
+}
+
+// Древний «Основной» платится сс по таблице цен Псевдонора плюс
+// доплата Легендариумом; цена для родного и неродного классов одинакова
+// (Pseudonor/Skills.tex: «стоимость обучения для неродного класса стала
+// такой же, как и для родного»).
+TEST(TrainingServiceTest, AncientSkillCostsCcPlusLegendarium) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();  // Воин: чужая (не враждебная) ветка
+    // 110 «Познание Воздуха 1»: базовая категория II, ступень 1 → 375 сс + 2 L.
+    game::TrainingCheck check = svc.checkSkill(sheet, 110);
+    EXPECT_EQ(check.status, TrainingStatus::NotEnoughMoney);
+    EXPECT_EQ(check.cost.value_or(-1), 375);
+    EXPECT_EQ(check.currency, Currency::Cc);
+    EXPECT_EQ(check.legendariumCost.value_or(-1), 2);
+
+    sheet.character.moneyCc = 375;
+    sheet.character.legendariumAmount = 2;
+    EXPECT_TRUE(svc.checkSkill(sheet, 110).allowed());
+
+    // Родной класс — та же цена.
+    sheet.character.classId = ClassRules::kMage;
+    check = svc.checkSkill(sheet, 110);
+    EXPECT_EQ(check.cost.value_or(-1), 375);
+}
+
+// Во враждебной ветке категория на 2 выше: I→III (500 сс за 1-ю ступень).
+TEST(TrainingServiceTest, HostileBranchAncientSkillPricedTwoCategoriesUp) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    sheet.character.classId = ClassRules::kTech;  // Технарь враждует Воину
+    // 118 «Физическая сила 1»: базовая категория I, враждебность → III.
+    game::TrainingCheck check = svc.checkSkill(sheet, 118);
+    EXPECT_EQ(check.cost.value_or(-1), 500);
+    EXPECT_EQ(check.currency, Currency::Cc);
+    EXPECT_EQ(check.legendariumCost.value_or(-1), 1);
+
+    sheet.character.moneyCc = 500;
+    sheet.character.legendariumAmount = 1;
+    EXPECT_TRUE(svc.checkSkill(sheet, 118).allowed());
+}
+
+// Древний «Основной» очков не тратит: даже с исчерпанным пулом ветки
+// навык учится (Pseudonor/Skills.tex — «система упразднена»).
+TEST(TrainingServiceTest, AncientBasicSkillDoesNotSpendPoints) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    model::CharacterSheet sheet = makeSheet();
+    sheet.branchPoints = {{ClassRules::kMage, 15}};  // пул Мага исчерпан
+    sheet.character.moneyCc = 375;      // сс-цена Познания Воздуха 1
+    sheet.character.legendariumAmount = 2;  // доплата L
+    // 110 «Познание Воздуха 1»: древний, «Основной», стоит 375 сс + 2 L.
+    const game::TrainingCheck check = svc.checkSkill(sheet, 110);
+    EXPECT_EQ(check.status, TrainingStatus::Ok);
+    EXPECT_FALSE(check.pointCost.has_value());
+    EXPECT_EQ(check.cost.value_or(-1), 375);
+    EXPECT_EQ(check.currency, Currency::Cc);
+    EXPECT_EQ(check.legendariumCost.value_or(-1), 2);
 }
 
 TEST(TrainingServiceTest, AthanorSkillTrainedInPseudonorCostsCc) {

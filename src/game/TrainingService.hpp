@@ -33,6 +33,8 @@ struct TrainingCheck {
     TrainingStatus status = TrainingStatus::Unknown;
     std::optional<int> cost;            // цена в валюте currency (нет = бесплатно)
     Currency currency = Currency::None;  // кошелёк оплаты
+    std::optional<int> legendariumCost;  // доплата Легендариумом (древние
+                                         // навыки; cost занимает сс)
     std::optional<int> pointCost;        // цена в очках прокачки (Основной = 1)
     std::optional<int> effectiveCategory;  // эффективная категория (для цены)
     std::vector<int> missingSkillIds;    // невыученные навыки-предпосылки
@@ -79,8 +81,10 @@ private:
     int basicTypeId() const;
     int fundamentalTypeId() const;
 
-    // Заполняет cost/currency/effectiveCategory для атанорского или
-    // псевдонорского навыка.
+    // Заполняет цены для навыка: атанорского — cost/currency/effectiveCategory
+    // (рр или сс); древнего (Псевдонор) — цену обучения в сс (cost/currency)
+    // и доплату Легендариумом (legendariumCost), по правилам «того же
+    // самого» для всех классов и +2 категории во враждебной ветке.
     void fillPrice(const model::CharacterSheet& sheet, const model::Skill& skill,
                    TrainingCheck& check) const;
     // Цена из training_price по миру, группе, категории и ступени.

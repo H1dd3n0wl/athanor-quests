@@ -1,5 +1,7 @@
 #include "views/sheet_view.hpp"
 
+#include "ClassRules.hpp"
+
 #include <sstream>
 
 namespace bot::views {
@@ -69,6 +71,11 @@ std::string sheetCard(const repository::Catalog& cat,
         << className(cat, ch.classId) << "]\n";
     out << "Уровень: " << ch.level << ", мана: " << ch.mana << "/"
         << sheet.maxMana() << "\n";
+    // Уровень совершенствования (правило Псевдонора): вычисляется по
+    // изученным древним «Основной»-навыкам и в БД не хранится. Показываем
+    // всем персонажам — режим Псевдонора может наступить для любого.
+    out << "Совершенствование: "
+        << game::ClassRules::perfectionLevel(sheet, cat) << "\n";
     // Три валюты (рр, сс, L) независимы — показываем все.
     out << "Деньги: " << ch.moneyPp << " рр, " << ch.moneyCc << " сс, "
         << ch.legendariumAmount << " L\n";
