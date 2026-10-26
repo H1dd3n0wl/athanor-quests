@@ -84,24 +84,28 @@ void sendClasses(TgBot::Bot& tg, const repository::Catalog& cat,
                            keyboard);
 }
 
-// Кандидаты начального круга: навыки-круги мира персонажа, на которые нет
-// ссылок-предпосылок от других кругов этого мира (то есть первый уровень).
+// Кандидаты начального круга: круги магии первого уровня (без
+// ссылок-предпосылок-кругов). По правилам выбора начальных кругов это
+// всегда Атанорские «N-ый круг магии <стихия>» — независимо от мира
+// рождения Мага: выбор «Познание X N» (Псевдонор) доступен через обучение.
 std::vector<const model::Skill*> initialCircles(
-    const repository::Catalog& cat, int worldId) {
-    auto isCircle = [&cat, worldId](int skillId) {
+    const repository::Catalog& cat) {
+    auto isAthanorCircle = [&cat](int skillId) {
         const model::Skill* skill =
             repository::byId(cat.skills, cat.skillIdx, skillId);
-        return skill && skill->worldId == worldId && game::isCircleSkill(*skill, cat);
+        return skill && game::isCircleSkill(*skill, cat) &&
+               skill->name.find("круг магии") != std::string::npos;
     };
     std::vector<const model::Skill*> out;
     for (const model::Skill& skill : cat.skills) {
-        if (skill.worldId != worldId || !game::isCircleSkill(skill, cat))
+        if (!game::isCircleSkill(skill, cat) ||
+            skill.name.find("круг магии") == std::string::npos)
             continue;
-        // У предпосылок-кругов этого мира есть «следующий» уровень — это не
+        // У предпосылок-кругов есть «следующий» уровень — это не
         // начальный выбор.
         const bool hasCirclePrereq =
             std::any_of(skill.requiredSkillIds.begin(),
-                        skill.requiredSkillIds.end(), isCircle);
+                        skill.requiredSkillIds.end(), isAthanorCircle);
         if (!hasCirclePrereq) out.push_back(&skill);
     }
     return out;
@@ -115,7 +119,7 @@ void sendCircleChoice(TgBot::Bot& tg, const repository::Catalog& cat,
     if (chosen >= game::ClassRules::kInitialCircles) return;
 
     std::vector<const model::Skill*> circles;
-    for (const model::Skill* skill : initialCircles(cat, sheet.character.worldId))
+    for (const model::Skill* skill : initialCircles(cat))
         if (!sheet.hasSkill(skill->id)) circles.push_back(skill);
     if (circles.empty()) {
         CommandBus::reply(
