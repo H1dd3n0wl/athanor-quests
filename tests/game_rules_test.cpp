@@ -18,6 +18,7 @@
 #include "instances/CharacterSheet.hpp"
 #include "templates/Skill.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <vector>
@@ -46,8 +47,9 @@ repository::Catalog makeCatalog() {
     cat.rarities = {{1, "Обычная"},   {2, "Редкая"},    {3, "Эпическая"},
                     {4, "Легендарная"}, {5, "Мифическая"}, {6, "Единственная"}};
     // Тип экипировки «Other» намеренно без одноимённого слота.
-    cat.equipmentTypes = {{1, "Шлем"}, {2, "Оружие"}, {3, "Other"}};
-    cat.equipmentSlots = {{1, "Шлем"}, {2, "Оружие"}};
+    cat.equipmentTypes = {{1, "Шлем"}, {2, "Оружие"}, {3, "Other"},
+                          {4, "Щит"}};
+    cat.equipmentSlots = {{1, "Шлем"}, {2, "Оружие"}, {3, "Щит"}};
 
     // Навыки: атанорские (мир 1) и псевдонорские (мир 2, цена в L).
     model::Skill talent{.id = 101, .worldId = 1, .name = "Удар",
@@ -98,10 +100,23 @@ repository::Catalog makeCatalog() {
     // Древний «Основной» категории I, ступень 1 (идёт по правилам цен).
     model::Skill might1{.id = 118, .worldId = 2, .name = "Физическая сила 1",
                         .classId = 1, .typeId = 2, .legendariumCost = 1};
+    // Обязательные навыки предметов Псевдонора (см. EquipmentService).
+    model::Skill weaponMastery1{.id = 119, .worldId = 2,
+                                .name = "Владение оружием 1", .classId = 1,
+                                .typeId = 3};
+    model::Skill weaponMastery2{.id = 120, .worldId = 2,
+                                .name = "Владение оружием 2", .classId = 1,
+                                .typeId = 3};
+    model::Skill rogueWeapon{.id = 121, .worldId = 1,
+                             .name = "Абсолютное плутовское оружие",
+                             .classId = 4, .typeId = 2};
+    model::Skill might2{.id = 122, .worldId = 2, .name = "Физическая сила 2",
+                        .classId = 1, .typeId = 2, .legendariumCost = 3};
     cat.skills = {talent,  basic,  circle1,     pseudonor, additional,
                   mastery1, mastery2, mastery3, masteryBad, masteryHigh,
                   knowledge1, mageNonCircle, noPriceRow, withCustom,
-                  circle3Air, circle3Water, knowledge2Water, might1};
+                  circle3Air, circle3Water, knowledge2Water, might1,
+                  weaponMastery1, weaponMastery2, rogueWeapon, might2};
 
     // Цены: сетка basic/mage по категориям и ступеням (мир Атанора) плюс
     // строки Псевдонора для древних навыков (полная таблица — в seed).
@@ -134,6 +149,15 @@ repository::Catalog makeCatalog() {
         {.id = 305, .worldId = 1, .name = "Зелье лечения", .rarityId = 1},
         {.id = 306, .worldId = 1, .name = "Чудо-бутылка", .rarityId = 1,
          .equipmentTypeId = 3},
+        // Плутовское (307), тяжёлое оружие (308, 310), тяжёлый щит (309).
+        {.id = 307, .worldId = 2, .name = "Кинжал теней", .rarityId = 2,
+         .equipmentTypeId = 2},
+        {.id = 308, .worldId = 2, .name = "Двуручный Молот", .rarityId = 2,
+         .equipmentTypeId = 2},
+        {.id = 309, .worldId = 2, .name = "Щит (из метеоритного железа)",
+         .rarityId = 2, .equipmentTypeId = 4},
+        {.id = 310, .worldId = 2, .name = "Огромный Кинжал", .rarityId = 2,
+         .equipmentTypeId = 2},
     };
 
     cat.buildIndexes();
@@ -146,7 +170,8 @@ const repository::Catalog& testCatalog() {
     return cat;
 }
 
-// Воин в Атаноре с полным инвентарём (экземпляры 1..7 → шаблоны ниже).
+// Воин в Атаноре с полным инвентарём (экземпляры 1..11 → шаблоны 301..310,
+// 999).
 model::CharacterSheet makeSheet() {
     model::CharacterSheet sheet;
     sheet.character.id = 1;
@@ -158,8 +183,10 @@ model::CharacterSheet makeSheet() {
         {1, 301, 1, std::nullopt}, {2, 302, 1, std::nullopt},
         {3, 303, 1, std::nullopt}, {4, 304, 1, std::nullopt},
         {5, 305, 1, std::nullopt}, {6, 306, 1, std::nullopt},
-        // Экземпляр с несуществующим шаблоном.
-        {7, 999, 1, std::nullopt},
+        // Плутовское (8), тяжёлое оружие (9, 11), тяжёлый щит (10).
+        {7, 999, 1, std::nullopt}, {8, 307, 1, std::nullopt},
+        {9, 308, 1, std::nullopt}, {10, 309, 1, std::nullopt},
+        {11, 310, 1, std::nullopt},
     };
     return sheet;
 }
@@ -395,8 +422,8 @@ TEST(CatalogQueryTest, FindItemsEmptyQueryReturnsAll) {
 
 TEST(CatalogQueryTest, FindItemsWorldAndRarityFilters) {
     const repository::Catalog& cat = testCatalog();
-    EXPECT_EQ(game::findItems(cat, "", {.worldId = 2}).size(), 3u);   // 302-304
-    EXPECT_EQ(game::findItems(cat, "", {.rarityId = 2}).size(), 2u);  // 301,304
+    EXPECT_EQ(game::findItems(cat, "", {.worldId = 2}).size(), 7u);   // 302-304, 307-310
+    EXPECT_EQ(game::findItems(cat, "", {.rarityId = 2}).size(), 6u);  // 301,304,307-310
     // Фильтры сочетаются с запросом: «меч» только в мире 2 — это 302.
     EXPECT_EQ(game::findItems(cat, "меч", {.worldId = 2}).size(), 1u);
 }
@@ -798,8 +825,18 @@ TEST(EquipmentServiceTest, EpicForbiddenWithoutMastery) {
     ASSERT_TRUE(res.requiredMastery.has_value());
     EXPECT_EQ(*res.requiredMastery, 1);
 
-    // Навык «Древнее мастерство 1» — можно, но «с ограничениями».
+    // Навык «Древнее мастерство 1» — можно, но «с ограничениями»;
+    // оружие требует ещё и «Владение оружием 1» (обязательный навык
+    // всего Псевдонорского оружия и щитов).
     sheet.skillIds = {106};
+    res = svc.checkEquip(sheet, 2);
+    EXPECT_EQ(res.status, EquipStatus::ForbiddenSkill);
+    EXPECT_NE(std::find(res.missingSkills.begin(), res.missingSkills.end(),
+                        std::string("Владение оружием 1")),
+              res.missingSkills.end());
+
+    // Древнее мастерство 1 + Владение оружием 1: надет с ограничениями.
+    sheet.skillIds = {106, 119};
     res = svc.checkEquip(sheet, 2);
     EXPECT_EQ(res.status, EquipStatus::Ok);
     EXPECT_TRUE(res.restricted);
@@ -819,14 +856,14 @@ TEST(EquipmentServiceTest, LegendaryGateByMasteryLevel) {
     ASSERT_TRUE(res.requiredMastery.has_value());
     EXPECT_EQ(*res.requiredMastery, 2);
 
-    // Мастерство 2: допускается «с ограничениями».
-    sheet.skillIds = {107};
+    // Мастерство 2: допускается «с ограничениями» (плюс Владение 2).
+    sheet.skillIds = {107, 120};
     res = svc.checkEquip(sheet, 3);
     EXPECT_EQ(res.status, EquipStatus::Ok);
     EXPECT_TRUE(res.restricted);
 
-    // Мастерство 3: полный доступ, без ограничений.
-    sheet.skillIds = {108};
+    // Мастерство 3: полный доступ, без ограничений (Владение 2).
+    sheet.skillIds = {108, 120};
     res = svc.checkEquip(sheet, 3);
     EXPECT_EQ(res.status, EquipStatus::Ok);
     EXPECT_FALSE(res.restricted);
@@ -852,4 +889,95 @@ TEST(EquipmentServiceTest, AncientMasteryLevelParsesName) {
     EXPECT_EQ(svc.ancientMasteryLevel(sheet), 0);
     sheet.skillIds = {117};
     EXPECT_EQ(svc.ancientMasteryLevel(sheet), 0);
+}
+
+TEST(EquipmentServiceTest, RogueWeaponRequiresRogueSkill) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::EquipmentService svc(dao, cat);
+
+    // 8 → 307 «Кинжал теней» (Псевдонор, Редкая): Древнее мастерство и
+    // Владение оружием не нужны, но плутовское оружие требует атанорский
+    // навык Плута высшей ступени (Skills.tex:42).
+    const model::CharacterSheet base = makeSheet();
+    model::CharacterSheet sheet = base;
+    game::EquipResult res = svc.checkEquip(sheet, 8);
+    EXPECT_EQ(res.status, EquipStatus::ForbiddenSkill);
+    ASSERT_EQ(res.missingSkills.size(), 1u);
+    EXPECT_EQ(res.missingSkills[0], "Абсолютное плутовское оружие");
+
+    // Навык есть — кинжал надевается (без реального equip: записи в БД
+    // уйдут через DAO, тестовый режим dao этого не допускает).
+    sheet.skillIds = {121};
+    res = svc.checkEquip(sheet, 8);
+    EXPECT_EQ(res.status, EquipStatus::Ok);
+    EXPECT_FALSE(res.restricted);
+}
+
+TEST(EquipmentServiceTest, HeavyWeaponRequiresStrength) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::EquipmentService svc(dao, cat);
+
+    // 9 → 308 «Двуручный Молот» (Редкая): маркер «Двуручный» даёт
+    // требование «Физическая сила 2» («весьма тяжелые предметы»).
+    model::CharacterSheet sheet = makeSheet();
+    game::EquipResult res = svc.checkEquip(sheet, 9);
+    EXPECT_EQ(res.status, EquipStatus::ForbiddenSkill);
+    ASSERT_EQ(res.missingSkills.size(), 1u);
+    EXPECT_EQ(res.missingSkills[0], "Физическая сила 2");
+
+    // «Физическая сила 1» недостаточно, «Физическая сила 2» — достаточно.
+    sheet.skillIds = {122};
+    EXPECT_EQ(svc.checkEquip(sheet, 9).status, EquipStatus::Ok);
+    sheet.skillIds = {118};
+    res = svc.checkEquip(sheet, 9);
+    EXPECT_EQ(res.status, EquipStatus::ForbiddenSkill);
+    EXPECT_FALSE(res.missingSkills.empty());
+}
+
+TEST(EquipmentServiceTest, HeavyShieldRequiresStrength) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::EquipmentService svc(dao, cat);
+
+    // 10 → 309 щит с описанием «Тяжелый, но эффективный щит»: маркер
+    // описания даёт низшую ступень «Физической силы» (Skills.tex:87).
+    // Щиты гейтуются и «Владением оружием»: Редкая этого не требует.
+    model::CharacterSheet sheet = makeSheet();
+    game::EquipResult res = svc.checkEquip(sheet, 10);
+    EXPECT_EQ(res.status, EquipStatus::ForbiddenSkill);
+    ASSERT_EQ(res.missingSkills.size(), 1u);
+    EXPECT_EQ(res.missingSkills[0], "Физическая сила 1");
+    const model::Rarity* rarity = repository::byId(
+        cat.rarities, cat.rarityIdx,
+        repository::byId(cat.items, cat.itemIdx, 309)->rarityId);
+    EXPECT_EQ(rarity->name, "Редкая");  // лестница «Владения» не сработала
+
+    sheet.skillIds = {118};
+    EXPECT_EQ(svc.checkEquip(sheet, 10).status, EquipStatus::Ok);
+}
+
+TEST(EquipmentServiceTest, CombinedMissingSkillsListed) {
+    const repository::Catalog& cat = testCatalog();
+    repository::CharacterDao dao;
+    game::EquipmentService svc(dao, cat);
+
+    // 11 → 310 «Огромный Кинжал»: плутовское (по «Кинжал») и тяжёлое
+    // (по «Огромный») одновременно — оба недостающих навыка в списке.
+    model::CharacterSheet sheet = makeSheet();
+    const game::EquipResult res = svc.checkEquip(sheet, 11);
+    EXPECT_EQ(res.status, EquipStatus::ForbiddenSkill);
+    EXPECT_NE(std::find(res.missingSkills.begin(), res.missingSkills.end(),
+                        std::string("Абсолютное плутовское оружие")),
+              res.missingSkills.end());
+    EXPECT_NE(std::find(res.missingSkills.begin(), res.missingSkills.end(),
+                        std::string("Физическая сила 2")),
+              res.missingSkills.end());
+    EXPECT_EQ(res.missingSkills.size(), 2u);  // «Владение» не нужно: Редкая
+
+    // Полный набор навыков снимает запрет полностью.
+    model::CharacterSheet full = makeSheet();
+    full.skillIds = {121, 122};
+    EXPECT_EQ(svc.checkEquip(full, 11).status, EquipStatus::Ok);
 }

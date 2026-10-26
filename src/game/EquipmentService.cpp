@@ -61,6 +61,56 @@ std::optional<int> requiredMasteryFor(int rank) {
 // префикса — число 1..kMaxMastery (см. ancientMasteryLevel).
 constexpr const char* kAncientMasteryPrefix = "Древнее мастерство ";
 
+// «Владение оружием N» и «Физическая сила N» — обязательные навыки
+// предметов Псевдонора; уровень хранится в имени навыка (суффикс N).
+constexpr const char* kWeaponMasteryPrefix = "Владение оружием ";
+constexpr const char* kPhysicalStrengthPrefix = "Физическая сила ";
+// Атанорский навык Плута, требуемый плутовским оружием Псевдонора
+// (Skills.tex:42).
+constexpr const char* kRogueWeaponSkill = "Абсолютное плутовское оружие";
+
+// Плутовское оружие: определение строго по названию предмета.
+// Кинжал — плутовский архетип в самом названии; у остальных плутовским
+// считается профиль описания (яды, зельеварение, уличное оружие
+// скрытного боя), который перевешивает «магический» архетип названия
+// («Ядовитый Посох», «Посох Крови»).
+bool isRogueWeapon(const std::string& name) {
+    if (name.find("Кинжал") != std::string::npos) return true;
+    static const std::string kRogueExact[] = {
+        "Ядовитый Посох",                      // яды — сфера Плута
+        "Посох Крови",                         // зельеварение — сфера Плута
+        "Кастет Пустоши",                      // уличное оружие скрытного боя
+        "Хлыст Могучего Океана",               // хлыст — плутовский профиль
+    };
+    for (const auto& exact : kRogueExact)
+        if (name == exact) return true;
+    return false;
+}
+
+// Тяжёлое вооружение и его ступень «Физической силы» (Skills.tex:87–91):
+// 3 — «оружие любой тяжести» (описание «невероятно сложен в
+// использовании»), 2 — маркеры «Огромный/Двуручный/Молот/Дубина»
+// («весьма тяжелые предметы»), 1 — щит с описанием «Тяжелый...»
+// («тяжелые щиты и мечи»). Определение только по названию/описанию.
+std::optional<int> requiredPhysicalStrength(const std::string& name) {
+    if (name == "Меч (выкованный из металла Ядра Планеты)") return 3;
+    static const std::string kHeavyMarkers[] = {
+        "Огромный", "Двуручный", "Молот", "Дубина",
+    };
+    for (const auto& marker : kHeavyMarkers)
+        if (name.find(marker) != std::string::npos) return 2;
+    if (name == "Щит (из метеоритного железа)") return 1;  // «Тяжелый, но эффективный щит»
+    return std::nullopt;
+}
+
+// Выучен ли точный навык с данным именем.
+bool knowsSkill(const repository::Catalog& cat,
+                const model::CharacterSheet& sheet, const std::string& name) {
+    for (const auto& skill : cat.skills)
+        if (skill.name == name) return sheet.hasSkill(skill.id);
+    return false;
+}
+
 }  // namespace
 
 EquipmentService::EquipmentService(repository::CharacterDao& dao,
@@ -75,19 +125,23 @@ int EquipmentService::pseudonorWorldId() const {
 
 int EquipmentService::ancientMasteryLevel(
     const model::CharacterSheet& sheet) const {
-    // Максимальный номер выученного навыка «Древнее мастерство N»
-    // (1..kMaxMastery).
+    return skillLevelByPrefix(sheet, kAncientMasteryPrefix);
+}
+
+int EquipmentService::skillLevelByPrefix(
+    const model::CharacterSheet& sheet, const std::string& prefix) const {
+    // Максимальный номер выученного навыка «<prefix>N» (1..kMaxMastery).
     const auto isDigit = [](unsigned char c) { return std::isdigit(c) != 0; };
     int level = 0;
     for (const auto& skill : cat_.skills) {
-        if (skill.name.rfind(kAncientMasteryPrefix, 0) != 0) continue;
-        const std::string suffix =
-            skill.name.substr(std::string(kAncientMasteryPrefix).size());
+        if (skill.name.rfind(prefix, 0) != 0) continue;
+        const std::string suffix = skill.name.substr(prefix.size());
         if (suffix.empty() ||
             !std::all_of(suffix.begin(), suffix.end(), isDigit))
             continue;
         const int n = std::stoi(suffix);
-        // Уровни навыка «Древнее мастерство» ограничены 1..kMaxMastery.
+        // Уровни ограничены 1..kMaxMastery (навык «X 6» корректен лишь как
+        // ошибка данных и в вычисление не идёт).
         if (n > level && n <= kMaxMastery && sheet.hasSkill(skill.id))
             level = n;
     }
@@ -149,6 +203,40 @@ EquipResult EquipmentService::checkEquip(const model::CharacterSheet& sheet,
     if (!masteryAllows(mastery, rank)) {
         res.status = EquipStatus::ForbiddenRarity;
         res.requiredMastery = requiredMasteryFor(rank);
+        return res;
+    }
+
+    // Обязательные навыки предмета (лестница редкости уже пройдена:
+    // Древнее мастерство выше не дублируется). «Оружие» и «Щит»
+    // дополнительно требуют «Владение оружием N»; плутовское оружие —
+    // «Абсолютное плутовское оружие»; тяжёлое — «Физическую силу N».
+    std::vector<std::string> missing;
+
+    // Плутовское оружие: абсолютное Владение Плутовским Оружием
+    // (Skills.tex:42).
+    if (isRogueWeapon(item->name) &&
+        !knowsSkill(cat_, sheet, kRogueWeaponSkill)) {
+        missing.push_back(kRogueWeaponSkill);
+    }
+
+    // Оружие и щиты: «Владение оружием N» по той же лестнице редкости,
+    // что и Древнее мастерство (Skills.tex:21).
+    if (type->name == "Оружие" || type->name == "Щит") {
+        if (const auto need = requiredMasteryFor(rank))
+            if (skillLevelByPrefix(sheet, kWeaponMasteryPrefix) < *need)
+                missing.push_back(kWeaponMasteryPrefix +
+                                  std::to_string(*need));
+    }
+
+    // Тяжёлое вооружение: «Физическая сила N» (Skills.tex:87–91).
+    if (const auto need = requiredPhysicalStrength(item->name)) {
+        if (skillLevelByPrefix(sheet, kPhysicalStrengthPrefix) < *need)
+            missing.push_back(kPhysicalStrengthPrefix + std::to_string(*need));
+    }
+
+    if (!missing.empty()) {
+        res.status = EquipStatus::ForbiddenSkill;
+        res.missingSkills = std::move(missing);
         return res;
     }
 

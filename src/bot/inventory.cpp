@@ -33,6 +33,13 @@ std::string equipStatusLine(const game::EquipResult& result) {
                 out += " " + std::to_string(*result.requiredMastery);
             return out;
         }
+        case game::EquipStatus::ForbiddenSkill: {
+            std::string out = "✗ нужны навыки:";
+            for (const std::string& skill : result.missingSkills)
+                out += " " + skill + ",";
+            if (!out.empty() && out.back() == ',') out.pop_back();
+            return out;
+        }
     }
     return "";
 }
@@ -122,8 +129,9 @@ void registerInventory(CommandBus& bus, TgBot::Bot& tg,
                     sendInventory(tg, cat, equipment, *sheet, chatId);
                 });
 
-    // Надеть: полные правила EquipmentService (слот, замена, Древнее
-    // мастерство); причина отказа показывается как есть.
+    // Надеть: полные правила EquipmentService (слот, замена, редкость по
+    // «Древнему мастерству», обязательные навыки); причина отказа
+    // показывается как есть.
     bus.callback("iv:on:", [&tg, &chars, &equipment,
                             &cat](TgBot::CallbackQuery::Ptr query) {
         const std::int64_t chatId = CommandBus::chatIdOf(query);

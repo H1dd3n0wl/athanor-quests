@@ -178,6 +178,8 @@ int main() {
                 case game::EquipStatus::UnknownSlot: return "UnknownSlot";
                 case game::EquipStatus::ForbiddenRarity:
                     return "ForbiddenRarity";
+                case game::EquipStatus::ForbiddenSkill:
+                    return "ForbiddenSkill";
             }
             return "?";
         };
