@@ -43,10 +43,10 @@
 | Файл | Назначение |
 |---|---|
 | `CatalogQuery.hpp/.cpp` | Свободные функции поиска по 9 категориям справочника + `searchAll` (глобальный поиск) |
-| `ClassRules.hpp/.cpp` | Производные правила: вражда семейств, пулы очков, сдвиги категорий, цена маны, имена требований к заклинаниям, пересчёт кругов и уровня |
+| `ClassRules.hpp/.cpp` | Производные правила: вражда семейств, пулы очков (только Атанор), сдвиги категорий, цена маны, имена требований к заклинаниям, уровень совершенствования, пересчёт кругов и уровня |
 | `CharacterService.hpp/.cpp` | Создание/загрузка листа, активный персонаж, выдача навыка ГМ, кошелёк, выдача предмета |
 | `TrainingService.hpp/.cpp` | Обучение навыкам и заклинаниям: предпосылки, очки ветки, цена (рр/сс/L) |
-| `EquipmentService.hpp/.cpp` | Надевание/снятие/замена предметов, гейтинг редкости «Древним мастерством» |
+| `EquipmentService.hpp/.cpp` | Надевание/снятие/замена предметов, обязательные навыки Псевдонорской экипировки (Древнее мастерство, Владение оружием, Абсолютное плутовское оружие, Физическая сила) |
 | `ArtifactService.hpp/.cpp` | Выдача и надевание артефактов в слоты с правилами не-дубликата и занятости слота |
 | `CMakeLists.txt` | Цель `game` (явный список 6 `.cpp`) |
 
@@ -62,8 +62,11 @@ std::optional<CharacterSheet> selectActive(int playerId, int characterId);
 std::optional<CharacterSheet> activeSheet(int64_t telegramId) const;
 bool grantSkillGm(CharacterSheet&, int skillId);                 // бесплатная выдача ГМ
 WalletStatus adjustMoney(CharacterSheet&, Wallet, int delta);     // рр/сс/L, без минуса
+DeathResult resurrect(CharacterSheet&);                           // гибель: −уровень×5 рр, минус разрешён
+static int deathCost(int level);                                 // правило гибели (pure)
 int giveItem(CharacterSheet&, int templateId);                    // 0 — шаблона нет
 // enum Wallet {Pp, Cc, L}; enum WalletStatus {Ok, WouldGoNegative, Unknown}
+// struct DeathResult {int cost; bool wentNegative}
 ```
 
 ### `game::TrainingService`
@@ -73,15 +76,19 @@ TrainingCheck trainSkill(CharacterSheet&, int skillId);
 TrainingCheck checkSpell(const CharacterSheet&, int spellId) const;
 TrainingCheck learnSpell(CharacterSheet&, int spellId);
 // TrainingCheck: status, cost, currency, pointCost, effectiveCategory,
-//                missingSkillIds, customRequirements; allowed(), needsGmApproval()
+//                legendariumCost, missingSkillIds, customRequirements;
+//                allowed(), needsGmApproval()
 // TrainingStatus: Ok, AlreadyKnown, MissingPrerequisite, NotEnoughMoney,
 //                 NotEnoughPoints, Unknown
 ```
 
 Цена берётся из `training_price` по (мир, группа `basic`/`mage`,
 категория, ступень); **строки цены нет — обучение бесплатное**. Атанор
-платит рр, Псевдонор — Легендариумом (L), курс 1 сс = 2 рр применяется
-только при обучении атанорского навыка в Псевдоноре.
+платит рр (в Псевдоноре — сс, курс 1 сс = 2 рр); древний «Основной»
+навык Псевдонора платится сc по таблице цен Псевдонора (категория
+сложности — `ClassRules::ancientBaseCategory`, во враждебной ветке +2)
+плюс доплата Легендариумом (`legendariumCost`); очки прокачки тратятся
+только атанорским навыкам («Основной» — 1).
 
 ### `game::EquipmentService`
 ```cpp
@@ -89,13 +96,26 @@ EquipResult checkEquip(const CharacterSheet&, int itemInstanceId) const;
 EquipResult equip(CharacterSheet&, int itemInstanceId);   // замена занятого слота (replacedInstanceId)
 bool unequip(CharacterSheet&, int equipmentSlotId);
 int ancientMasteryLevel(const CharacterSheet&) const;     // «Древнее мастерство N», 0..5
-// EquipStatus: Ok, UnknownItem, NotEquipment, NoSlot, UnknownSlot, ForbiddenRarity
+// EquipStatus: Ok, UnknownItem, NotEquipment, NoSlot, UnknownSlot,
+//              ForbiddenRarity, ForbiddenSkill (missingSkills)
 ```
 
 Слот берётся из типа шаблона (`item_template.equipment_type_id` → имя →
-`equipment_slot`). Проверка редкости действует только для предметов мира
-Псевдонор: без «Древнего мастерства» доступна Редкая, далее «с
-ограничениями» и запрет легендарных.
+`equipment_slot`). Проверки редкости и обязательных навыков действуют
+только для предметов мира Псевдонор: без «Древнего мастерства» доступна
+Редкая, далее «с ограничениями» и запрет легендарных. Помимо редкости
+у предметов Псевдонора есть дополнительные обязательные навыки; в наборе
+данных они распознаются только по названию/описанию предмета
+(маркерам имени и слова о сложности/весе в описании):
+
+| Навык | Когда требуется | Лестница |
+|---|---|---|
+| «Владение оружием N» | тип «Оружие» и «Щит» | та же, что у Древнего мастерства: Э→1, Л→2, М→3, Е→4 |
+| «Абсолютное плутовское оружие» | плутовское оружие: имена с «Кинжал», плюс «Ядовитый Посох», «Посох Крови», «Кастет Пустоши», «Хлыст Могучего Океана» | достаточно навыка целиком |
+| «Физическая сила N» | тяжёлое: «Огромный/Двуручный/Молот/Дубина» → 2, «Меч из металла Ядра Планеты» («невероятно сложен») → 3, «Щит (из метеоритного железа)» («Тяжелый») → 1 | N — ступень из маркеров |
+
+При нескольких недостающих навыках возвращается `ForbiddenSkill` со
+списком всех недостающих (`missingSkills`); в боте — «✗ нужны навыки: …».
 
 ### `game::ArtifactService`
 ```cpp
@@ -120,12 +140,19 @@ ArtifactStatus unequip(CharacterSheet&, int artifactId);
 - `relation(nativeClassId, skillClassId)` → `Native/Foreign/Hostile`
   (вражда: Технарь↔Воин, Плут↔Маг);
 - `pointPool(skillClassId)` — 15 у Мага, 10 у остальных;
-- `pointCost(skillTypeId, basicTypeId)` — 1 только за «Основной»;
+- `pointCost(skillTypeId, basicTypeId)` — 1 только за «Основной»
+  (применяется только к атанорским навыкам: древние очков не тратят);
+- `perfectionLevel(sheet, catalog)` — уровень совершенствования:
+  вычисляется по изученным древним «Основной»-навыкам (0 в начале,
+  +1 за навык), хранится вне БД;
 - `categoryShift(skill, relation, fundamentalTypeId)` — сдвиг эффективной
   категории в чужой/враждебной ветке;
 - `spellManaCost(level)` — 1/3/6/10/15;
 - `spellRequirementName(athanor, level, elementName)` — имя требования
   («N-ый круг магии Воздуха» / «Познание Воздуха N»);
+- `ancientBaseCategory(name)` / `ancientStep(name)` — базовая категория
+  цены древнего навыка (I/II по таблице цен Псевдонора) и ступень
+  по суффиксу имени; вне таблицы цен — nullopt;
 - свободные `isCircleSkill(skill, catalog)`,
   `refreshCircles(sheet, catalog)` (заполняет `circleIds`),
   `refreshLevel(sheet)` (уровень = сумма очков веток).
