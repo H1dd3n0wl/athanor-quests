@@ -175,7 +175,8 @@ void registerAssets(CommandBus& bus, TgBot::Bot& tg,
                             CommandBus::reply(
                                 tg, chatId,
                                 "Запись отклонена: баланс не может уйти в "
-                                "минус.\n" +
+                                "минус (правило долга за смерть — "
+                                "/resurrect).\n" +
                                     balanceLine(*sheet));
                             break;
                         case game::CharacterService::WalletStatus::Unknown:
@@ -184,6 +185,37 @@ void registerAssets(CommandBus& bus, TgBot::Bot& tg,
                             break;
                     }
                 });
+
+    // Правило гибели (common.tex, «Экономика АМ»): воскрешение отнимает
+    // рр = уровень × 5, баланс может уйти в минус («До первого долга» —
+    // решение гейммастера за столом; бот фиксирует только списание).
+    // /wallet ручную запись в минус не даёт — отрицательный баланс
+    // появляется только этим правилом.
+    bus.command("resurrect", [&tg, &chars](TgBot::Message::Ptr message) {
+        const std::int64_t chatId = message->chat->id;
+        auto sheet = chars.activeSheet(chatId);
+        if (!sheet) {
+            CommandBus::reply(tg, chatId,
+                              "Активный персонаж не выбран. Список: "
+                              "/characters.");
+            return;
+        }
+        const int cost = game::CharacterService::deathCost(
+            sheet->character.level);
+        const game::CharacterService::DeathResult res =
+            chars.resurrect(*sheet);
+        std::ostringstream out;
+        out << "Гибель «" << sheet->character.name << "»: воскрешение стоило "
+            << cost << " рр (уровень " << sheet->character.level << " × 5), "
+            << "списано " << res.cost << " рр.\n";
+        if (res.wentNegative)
+            out << "Баланса не хватило — долг! Правило «До первого долга»: "
+                   "погасите его до конца миссии (/wallet +X рр). Дальнейшие "
+                   "смерти в миссии учитывает гейммастер — по правилам они "
+                   "не опускают баланс ниже нуля.\n";
+        out << balanceLine(*sheet);
+        CommandBus::reply(tg, chatId, out.str());
+    });
 }
 
 }  // namespace bot::assets

@@ -128,7 +128,8 @@ void BotApp::registerHandlers() {
             tg_, message->chat->id,
             "Справочник: умный поиск /search, ярлыки /item, /spell, /skill, "
             "/creature, /fraction, /horse, /stone, /potion, /artifact.\n"
-            "Персонаж: /characters, /newchar, /character, /train.\n"
+            "Персонаж: /characters, /newchar, /character, /train, "
+            "/resurrect (гибель: −уровень×5 рр).\n"
             "Инвентарь: /inventory, /give, /artifacts, /wallet.");
     });
 

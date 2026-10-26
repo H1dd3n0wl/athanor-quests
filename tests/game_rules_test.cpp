@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include "CatalogQuery.hpp"
+#include "CharacterService.hpp"
 #include "ClassRules.hpp"
 #include "EquipmentService.hpp"
 #include "TrainingService.hpp"
@@ -360,6 +361,14 @@ TEST(ClassRulesTest, RefreshLevelIsBranchPointsSum) {
     game::refreshLevel(sheet);
     EXPECT_EQ(sheet.character.level, 4);
     EXPECT_EQ(sheet.spentPoints(), 4);
+}
+
+// Правило «Экономики АМ»: смерть отнимает уровень × 5 рр; статическая
+// формула CharacterService::deathCost (списание — resurrect).
+TEST(CharacterServiceRuleTest, DeathCostIsFivePerLevel) {
+    EXPECT_EQ(game::CharacterService::deathCost(1), 5);
+    EXPECT_EQ(game::CharacterService::deathCost(10), 50);
+    EXPECT_EQ(game::CharacterService::deathCost(45), 225);
 }
 
 // --- CatalogQuery --------------------------------------------------------------

@@ -120,6 +120,25 @@ CharacterService::adjustMoney(model::CharacterSheet& sheet, Wallet wallet,
     return WalletStatus::Ok;
 }
 
+int CharacterService::deathCost(int level) {
+    // common.tex («Экономика АМ»): «у вас отнимут количество рр, равное
+    // уровню вашего персонажа, умноженному на 5».
+    return 5 * level;
+}
+
+CharacterService::DeathResult
+CharacterService::resurrect(model::CharacterSheet& sheet) {
+    DeathResult res;
+    res.cost = deathCost(sheet.character.level);
+    // Списание в минус разрешено: «…ваши средства уходят в минус и
+    // вступает в силу правило "До первого долга"» — учёт долга остаётся
+    // за гейммастером.
+    sheet.character.moneyPp -= res.cost;
+    res.wentNegative = sheet.character.moneyPp < 0;
+    dao_.updateCharacter(sheet.character);
+    return res;
+}
+
 int CharacterService::giveItem(model::CharacterSheet& sheet,
                                int templateId) {
     // Правил приобретения в игре нет — проверяется только существование
