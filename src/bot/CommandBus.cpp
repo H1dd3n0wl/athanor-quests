@@ -25,6 +25,31 @@ std::string commandName(const std::string& text) {
     return name;
 }
 
+// Приводит строку к валидному UTF-8: некорректные последовательности
+// (обрыв многобайтового символа, сиротский continuation-байт, недопустимый
+// lead-байт) вырезаются. nlohmann/json внутри TgBot отклоняет невалидный
+// UTF-8 целиком (type_error.316) — без этого любое «кривое» сообщение
+// пользователю могло бы не уйти.
+std::string sanitizeUtf8(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size();) {
+        const auto lead = static_cast<unsigned char>(text[i]);
+        std::size_t width = 0;
+        if (lead < 0x80) width = 1;
+        else if ((lead & 0xE0) == 0xC0) width = 2;
+        else if ((lead & 0xF0) == 0xE0) width = 3;
+        else if ((lead & 0xF8) == 0xF0) width = 4;
+        bool ok = width >= 1 && i + width <= text.size();
+        for (std::size_t k = 1; ok && k < width; ++k)
+            if ((static_cast<unsigned char>(text[i + k]) & 0xC0) != 0x80)
+                ok = false;
+        if (ok) out.append(text, i, width);
+        i += width > 0 ? width : 1;  // кривой байт пропускаем по одному
+    }
+    return out;
+}
+
 }  // namespace
 
 // chat-id сообщения, до которого дотянулся колбэк (может быть недоступным).
@@ -138,7 +163,7 @@ void CommandBus::handleFailure(std::string_view context,
 void CommandBus::reply(TgBot::Bot& tg, std::int64_t chatId,
                        const std::string& text) {
     try {
-        tg.getApi().sendMessage(chatId, text);
+        tg.getApi().sendMessage(chatId, sanitizeUtf8(text));
     } catch (const std::exception& e) {
         // Ответ пользователю не ушёл (сеть/лимиты) — фиксируем и не падаем.
         utils::log_error("sendMessage упал (chat " + std::to_string(chatId) +

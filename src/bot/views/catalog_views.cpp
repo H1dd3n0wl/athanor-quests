@@ -52,7 +52,16 @@ std::string costLine(const std::optional<int>& cost,
 std::string truncate(const std::string& text, std::size_t limit) {
     // Лимит Telegram — 4096; оставляем запас на служебный текст.
     if (text.size() <= limit) return text;
-    return text.substr(0, limit - 1) + "…";
+    // Резать нужно по границе кодпоинта UTF-8: отступаем назад, пока
+    // очередной байт не окажется началом символа (continuation-байты —
+    // 10xxxxxx). Отрезание посреди многобайтового символа («—» = E2 80 94)
+    // даёт невалидный UTF-8, и Telegram отклоняет сообщение целиком
+    // (json.exception.type_error.316 аля «invalid UTF-8 byte»).
+    std::size_t len = limit - 1;
+    while (len > 0 &&
+           (static_cast<unsigned char>(text[len]) & 0xC0) == 0x80)
+        --len;
+    return text.substr(0, len) + "…";
 }
 
 std::string worldName(const repository::Catalog& cat, int worldId) {
