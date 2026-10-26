@@ -1,6 +1,7 @@
 #include "TrainingService.hpp"
 #include "ClassRules.hpp"
 
+#include <algorithm>
 #include <string>
 
 namespace game {
@@ -222,9 +223,10 @@ TrainingCheck TrainingService::trainSkill(model::CharacterSheet& sheet,
     if (!skill) return check;
 
     // Лист обновляем всегда, а строку character в БД перезаписываем только
-    // если менялись деньги или очки прокачки (уровень — производный кэш).
-    // Списания и сам навык пишутся одной транзакцией: при сбое обучения
-    // не остаётся частично потраченными деньгами или очками.
+    // если менялись деньги, мана или очки прокачки (уровень — производный
+    // кэш). Списания, мана за новые круги и сам навык пишутся одной
+    // транзакцией: при сбое обучения не остаётся частично потраченных
+    // денег или очков.
     bool dirty = false;
     pqxx::work tx(dao_.connection());
     if (check.cost && *check.cost > 0) {
@@ -246,10 +248,20 @@ TrainingCheck TrainingService::trainSkill(model::CharacterSheet& sheet,
     }
     if (dirty) dao_.updateCharacter(tx, sheet.character);
 
+    const std::size_t circlesBefore = sheet.circleIds.size();
     dao_.learnSkill(tx, sheet.character.id, skillId);
-    tx.commit();
     sheet.skillIds.push_back(skillId);
     refreshCircles(sheet, cat_);
+    // Новый круг магии даёт свои 10 маны («максимум = 10 × круги», старый
+    // запас сохраняется, сверх нового максимума — нет).
+    if (sheet.circleIds.size() > circlesBefore) {
+        const int delta =
+            static_cast<int>(sheet.circleIds.size() - circlesBefore);
+        sheet.character.mana = std::min(
+            sheet.maxMana(), sheet.character.mana + 10 * delta);
+        dao_.updateCharacter(tx, sheet.character);
+    }
+    tx.commit();
     return check;
 }
 

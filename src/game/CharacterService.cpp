@@ -1,6 +1,7 @@
 #include "CharacterService.hpp"
 #include "ClassRules.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 
@@ -95,11 +96,26 @@ bool CharacterService::grantSkillGm(model::CharacterSheet& sheet,
         repository::byId(cat_.skills, cat_.skillIdx, skillId);
     if (!skill || sheet.hasSkill(skillId)) return false;
 
+    const std::size_t circlesBefore = sheet.circleIds.size();
     dao_.learnSkill(sheet.character.id, skillId);
     sheet.skillIds.push_back(skillId);
     // Очков не тратит; пересчитывает круги/ману и снимает флаг выбора круга.
     refreshCircles(sheet, cat_);
+    grantManaForNewCircles(sheet, circlesBefore);
+    if (sheet.character.mana != 0) dao_.updateCharacter(sheet.character);
     return true;
+}
+
+void CharacterService::grantManaForNewCircles(
+    model::CharacterSheet& sheet, std::size_t circlesBefore) const {
+    // Правило энциклопедии: максимум маны = 10 × число кругов; новый круг
+    // мгновенно даёт свои 10 маны (не сверх нового максимума), старый
+    // запас остаётся.
+    const int circlesNow = static_cast<int>(sheet.circleIds.size());
+    const int delta = circlesNow - static_cast<int>(circlesBefore);
+    if (delta > 0)
+        sheet.character.mana =
+            std::min(sheet.maxMana(), sheet.character.mana + 10 * delta);
 }
 
 CharacterService::WalletStatus
@@ -126,15 +142,31 @@ int CharacterService::deathCost(int level) {
     return 5 * level;
 }
 
+CharacterService::Wallet
+CharacterService::worldWallet(const model::CharacterSheet& sheet) const {
+    // Атанор платит рр; прочие миры (Псевдонор и будущие) — сс.
+    const model::World* athanor = byName(cat_.worlds, "Атанор");
+    return athanor && sheet.character.worldId == athanor->id
+               ? Wallet::Pp
+               : Wallet::Cc;
+}
+
 CharacterService::DeathResult
 CharacterService::resurrect(model::CharacterSheet& sheet) {
     DeathResult res;
+    res.currency = worldWallet(sheet);
+    int* balance = res.currency == Wallet::Pp ? &sheet.character.moneyPp
+                                              : &sheet.character.moneyCc;
     res.cost = deathCost(sheet.character.level);
+    if (res.currency == Wallet::Cc) {
+        // 1 сс = 2 рр, округление вверх — как при конверсии цен обучения.
+        res.cost = (res.cost + 1) / 2;
+    }
     // Списание в минус разрешено: «…ваши средства уходят в минус и
     // вступает в силу правило "До первого долга"» — учёт долга остаётся
     // за гейммастером.
-    sheet.character.moneyPp -= res.cost;
-    res.wentNegative = sheet.character.moneyPp < 0;
+    *balance -= res.cost;
+    res.wentNegative = *balance < 0;
     dao_.updateCharacter(sheet.character);
     return res;
 }

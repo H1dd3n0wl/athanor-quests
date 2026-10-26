@@ -26,9 +26,13 @@ std::string balanceLine(const model::CharacterSheet& sheet) {
     return out.str();
 }
 
-// Разбор записи вида «+100 рр» / «-50 сс» / «+3 L» (знак необязателен —
-// по умолчанию пополнение). nullopt — формат не распознан.
-std::optional<std::pair<Wallet, int>> parseAmount(const std::string& arg) {
+// Разбор записи вида «+100» (валюта мира — рр/сс, определяется миром
+// активного персонажа) или «+3 l» (Легендариум, латиница).
+// Кириллические написания валют сознательно не принимаются: они легко
+// спутать между собой (pp против рр), а валюта мира и так определяется
+// автоматически. nullopt — формат не распознан.
+std::optional<std::pair<Wallet, int>> parseAmount(
+    const std::string& arg, Wallet defaultWallet) {
     std::size_t i = 0;
     while (i < arg.size() && std::isspace(static_cast<unsigned char>(arg[i])))
         ++i;
@@ -41,21 +45,18 @@ std::optional<std::pair<Wallet, int>> parseAmount(const std::string& arg) {
     while (i < arg.size() && std::isdigit(static_cast<unsigned char>(arg[i])))
         ++i;
     if (i == digitsBegin) return std::nullopt;
-    const int amount = std::stoi(arg.substr(digitsBegin, i - digitsBegin));
+    const std::size_t digitsEnd = i;
     while (i < arg.size() && std::isspace(static_cast<unsigned char>(arg[i])))
         ++i;
-    // Валюта — остаток строки в нижнем регистре (русские и латинские
-    // написания: рр/rr, сс/cc, L/л).
+    // Валюта — остаток строки латиницей в нижнем регистре; только L.
     std::string currency = arg.substr(i);
     for (char& c : currency)
         c = static_cast<char>(
             std::tolower(static_cast<unsigned char>(c)));
-    if (currency == "рр" || currency == "rr")
-        return std::pair{Wallet::Pp, sign * amount};
-    if (currency == "сс" || currency == "cc" || currency == "c")
-        return std::pair{Wallet::Cc, sign * amount};
-    if (currency == "l" || currency == "л" || currency == "легендариум")
-        return std::pair{Wallet::L, sign * amount};
+    if (currency == "l")
+        return std::pair{Wallet::L, sign * std::stoi(arg.substr(digitsBegin, digitsEnd - digitsBegin))};
+    if (currency.empty())
+        return std::pair{defaultWallet, sign * std::stoi(arg.substr(digitsBegin, digitsEnd - digitsBegin))};
     return std::nullopt;
 }
 
@@ -152,12 +153,16 @@ void registerAssets(CommandBus& bus, TgBot::Bot& tg,
                         return;
                     }
 
-                    const auto amount = parseAmount(text.substr(space + 1));
+                    const auto amount =
+                        parseAmount(text.substr(space + 1),
+                                    chars.worldWallet(*sheet));
                     if (!amount) {
                         CommandBus::reply(
                             tg, chatId,
-                            "Формат: /wallet +100 рр | /wallet -50 сс | "
-                            "/wallet +3 L (валюты: рр, сс, L).");
+                            "Формат: /wallet +100 | /wallet -50 | "
+                            "/wallet +3 l — без суффикса берётся валюта "
+                            "мира персонажа (Атанор — рр, Псевдонор — сс); "
+                            "суффикс l — Легендариум (латиница).");
                         return;
                     }
                     const auto [wallet, delta] = *amount;
@@ -204,13 +209,17 @@ void registerAssets(CommandBus& bus, TgBot::Bot& tg,
             sheet->character.level);
         const game::CharacterService::DeathResult res =
             chars.resurrect(*sheet);
+        const std::string currencyName =
+            res.currency == game::CharacterService::Wallet::Pp ? "рр" : "сс";
         std::ostringstream out;
-        out << "Гибель «" << sheet->character.name << "»: воскрешение стоило "
-            << cost << " рр (уровень " << sheet->character.level << " × 5), "
-            << "списано " << res.cost << " рр.\n";
+        out << "Гибель «" << sheet->character.name << "»: базовая цена "
+            << cost << " рр (уровень " << sheet->character.level << " × 5); "
+            << "списано " << res.cost << " " << currencyName
+            << " — валюта мира персонажа.\n";
         if (res.wentNegative)
             out << "Баланса не хватило — долг! Правило «До первого долга»: "
-                   "погасите его до конца миссии (/wallet +X рр). Дальнейшие "
+                   "погасите его до конца миссии (/wallet +X — валюта мира). "
+                   "Дальнейшие "
                    "смерти в миссии учитывает гейммастер — по правилам они "
                    "не опускают баланс ниже нуля.\n";
         out << balanceLine(*sheet);
