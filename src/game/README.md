@@ -62,11 +62,12 @@ std::optional<CharacterSheet> selectActive(int playerId, int characterId);
 std::optional<CharacterSheet> activeSheet(int64_t telegramId) const;
 bool grantSkillGm(CharacterSheet&, int skillId);                 // бесплатная выдача ГМ
 WalletStatus adjustMoney(CharacterSheet&, Wallet, int delta);     // рр/сс/L, без минуса
-DeathResult resurrect(CharacterSheet&);                           // гибель: −уровень×5 рр, минус разрешён
+Wallet worldWallet(const CharacterSheet&) const;                  // ходовая валюта мира (Pp/Cc)
+DeathResult resurrect(CharacterSheet&);                           // гибель: рр по уровню ×5 (в Псевдоноре — вдвое меньше сс), минус разрешён
 static int deathCost(int level);                                 // правило гибели (pure)
 int giveItem(CharacterSheet&, int templateId);                    // 0 — шаблона нет
 // enum Wallet {Pp, Cc, L}; enum WalletStatus {Ok, WouldGoNegative, Unknown}
-// struct DeathResult {int cost; bool wentNegative}
+// struct DeathResult {int cost; Wallet currency; bool wentNegative}
 ```
 
 ### `game::TrainingService`
@@ -83,12 +84,24 @@ TrainingCheck learnSpell(CharacterSheet&, int spellId);
 ```
 
 Цена берётся из `training_price` по (мир, группа `basic`/`mage`,
-категория, ступень); **строки цены нет — обучение бесплатное**. Атанор
-платит рр (в Псевдоноре — сс, курс 1 сс = 2 рр); древний «Основной»
-навык Псевдонора платится сc по таблице цен Псевдонора (категория
+категория, ступень); **строки цены нет — обучение бесплатное**. Валюта
+привязана к миру персонажа: Атанор платит рр, Псевдонор — сс
+(1 сс = 2 рр, конверсия с округлением вверх); древний «Основной»
+навык Псевдонора платится cc по таблице цен Псевдонора (категория
 сложности — `ClassRules::ancientBaseCategory`, во враждебной ветке +2)
 плюс доплата Легендариумом (`legendariumCost`); очки прокачки тратятся
-только атанорским навыкам («Основной» — 1).
+только за атанорские навыки («Основной» — 1).
+
+### Правила кругов магии и маны
+
+- Круг i-го уровня Атанорской стихии требует «(i−1)-ый круг той же
+  стихии» (для i > 1, `skill_requirement`) и «i-й магический навык».
+  «Познание стихии N» (Псевдонор) уже строит свою цепочку N−1 → N.
+- Мана: максимум = 10 × число изученных кругов (`CharacterSheet::maxMana`);
+  каждый новый круг мгновенно даёт свои 10 маны, не превышая новый
+  максимум (`grantManaForNewCircles`).
+- Валюта жёстко закреплена за миром: /wallet без суффикса пишёт в валюту
+  мира персонажа (`worldWallet`), суффикс `l` — Легендариум.
 
 ### `game::EquipmentService`
 ```cpp

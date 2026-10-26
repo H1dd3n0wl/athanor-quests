@@ -404,6 +404,18 @@ TEST(CharacterServiceRuleTest, DeathCostIsFivePerLevel) {
     EXPECT_EQ(game::CharacterService::deathCost(45), 225);
 }
 
+// Ходовая валюта привязана к миру: Атанор — рр (Pp), Псевдонор — сс (Cc).
+TEST(CharacterServiceRuleTest, WorldWalletFollowsWorld) {
+    static repository::CharacterDao testDao;  // без соединения
+    const game::CharacterService chars(testDao, testCatalog());
+
+    model::CharacterSheet athanor = makeSheet();  // worldId = 1 (Атанор)
+    EXPECT_EQ(chars.worldWallet(athanor), game::CharacterService::Wallet::Pp);
+
+    athanor.character.worldId = 2;  // Псевдонор
+    EXPECT_EQ(chars.worldWallet(athanor), game::CharacterService::Wallet::Cc);
+}
+
 // --- CatalogQuery --------------------------------------------------------------
 
 TEST(CatalogQueryTest, FindItemsMatchesNameAndDescription) {
