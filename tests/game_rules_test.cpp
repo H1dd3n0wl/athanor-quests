@@ -363,6 +363,12 @@ TEST(ClassRulesTest, RefreshLevelIsBranchPointsSum) {
     EXPECT_EQ(sheet.spentPoints(), 4);
 }
 
+// Правило common.tex: при создании Маг получает возможность изучить
+// три круга магии первого уровня (bot/character.cpp, Session::newCharCircles).
+TEST(ClassRulesTest, InitialCircleBudgetIsThree) {
+    EXPECT_EQ(ClassRules::kInitialCircles, 3);
+}
+
 // Правило «Экономики АМ»: смерть отнимает уровень × 5 рр; статическая
 // формула CharacterService::deathCost (списание — resurrect).
 TEST(CharacterServiceRuleTest, DeathCostIsFivePerLevel) {

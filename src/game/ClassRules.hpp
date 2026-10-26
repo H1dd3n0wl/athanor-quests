@@ -23,6 +23,11 @@ public:
     static constexpr int kTech = 3;
     static constexpr int kRogue = 4;
 
+    // Число начальных кругов первого уровня, доступных Магу при создании
+    // (common.tex): «…получаете Магический навык первого уровня и
+    // возможность изучить три круга магии первого уровня на выбор».
+    static constexpr int kInitialCircles = 3;
+
     // Вражда семейств: Технарь <-> Воин, Плут <-> Маг.
     static ClassRelation relation(int nativeClassId, int skillClassId);
 

@@ -107,15 +107,21 @@ std::vector<const model::Skill*> initialCircles(
     return out;
 }
 
-// Приглашение выбрать начальный круг (для Мага сразу после создания).
+// Приглашение выбрать начальный круг. Выбор повторяется, пока не выданы
+// kInitialCircles круга первого уровня; уже выданные из меню убраны.
 void sendCircleChoice(TgBot::Bot& tg, const repository::Catalog& cat,
-                      std::int64_t chatId, int worldId) {
-    const std::vector<const model::Skill*> circles = initialCircles(cat, worldId);
+                      std::int64_t chatId, const model::CharacterSheet& sheet,
+                      int chosen) {
+    if (chosen >= game::ClassRules::kInitialCircles) return;
+
+    std::vector<const model::Skill*> circles;
+    for (const model::Skill* skill : initialCircles(cat, sheet.character.worldId))
+        if (!sheet.hasSkill(skill->id)) circles.push_back(skill);
     if (circles.empty()) {
         CommandBus::reply(
             tg, chatId,
             "Начальные круги для этого мира в справочнике не найдены — "
-            "дальнейшие круги выдаются обучением (/train).");
+            "дальнейшие круги выдаются обучением (/train) или гейммастером.");
         return;
     }
     auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
@@ -123,7 +129,10 @@ void sendCircleChoice(TgBot::Bot& tg, const repository::Catalog& cat,
         keyboard->inlineKeyboard.push_back(
             {cbButton("nc:circle:" + std::to_string(skill->id), skill->name)});
     tg.getApi().sendMessage(
-        chatId, "Выберите начальный круг магии (бесплатно, шаг создания):",
+        chatId, "Выберите начальный круг магии (" +
+                    std::to_string(chosen + 1) + " из " +
+                    std::to_string(game::ClassRules::kInitialCircles) +
+                    ", бесплатно, шаг создания):",
         nullptr, nullptr, keyboard);
 }
 
@@ -154,11 +163,16 @@ void createFromDraft(TgBot::Bot& tg, SessionStore& sessions,
     session.newCharName.clear();
 
     if (sheet.pendingCircleChoice) {
+        // Маг: по правилам при создании он получает «возможность изучить
+        // три круга магии первого уровня» — выбор идёт тремя шагами.
+        session.newCharCircles = 0;
         CommandBus::reply(
             tg, chatId,
-            "Персонаж «" + sheet.character.name + "» создан.\n" +
+            "Персонаж «" + sheet.character.name + "» создан.\nВыберите " +
+                std::to_string(game::ClassRules::kInitialCircles) +
+                " начальных круга магии (бесплатно, шаг создания).\n" +
                 views::sheetCard(cat, sheet));
-        sendCircleChoice(tg, cat, chatId, sheet.character.worldId);
+        sendCircleChoice(tg, cat, chatId, sheet, 0);
         return;
     }
     CommandBus::reply(tg, chatId,
@@ -293,26 +307,48 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
                         std::stoi(data.substr(9)));  // "nc:class:"
     });
 
-    // Шаг диалога: начальный круг Мага.
+    // Шаг диалога: начальный круг Мага (три круга первого уровня; состояние
+    // диалога — session.newCharCircles, выдача бесплатна и без очков).
     bus.callback("nc:circle:", [&tg, &sessions, &chars,
                                 &cat](TgBot::CallbackQuery::Ptr query) {
         const std::int64_t chatId = CommandBus::chatIdOf(query);
         const std::string& data = query->data.value_or("");
         // "nc:circle:" — 10 символов, дальше id начального круга.
         const int skillId = std::stoi(data.substr(10));
+        Session& session = sessions.forUser(chatId);
         auto sheet = chars.activeSheet(chatId);
-        if (!sheet || !sheet->pendingCircleChoice) {
-            CommandBus::reply(tg, chatId,
-                              "Выбор круга уже сделан (устаревшая кнопка?).");
+        // Шаг активен: до старта выбора — pendingCircleChoice (кругов ноль),
+        // в процессе — счётчик выданных кругов; иначе кнопка устарела.
+        if (!sheet || session.newCharCircles >= game::ClassRules::kInitialCircles ||
+            (session.newCharCircles == 0 && !sheet->pendingCircleChoice)) {
+            CommandBus::reply(
+                tg, chatId,
+                "Выбор начального круга уже завершён (устаревшая кнопка?). "
+                "Недоданные при создании круги выдаёт гейммастер.");
             return;
         }
         if (!chars.grantSkillGm(*sheet, skillId)) {
             CommandBus::reply(tg, chatId,
-                              "Не удалось выдать круг (устаревшая кнопка?).");
+                              "Круг не выдан: уже изучен или неизвестен "
+                              "(устаревшая кнопка?).");
             return;
         }
+        ++session.newCharCircles;
+        const int chosen = session.newCharCircles;
+        if (chosen < game::ClassRules::kInitialCircles) {
+            CommandBus::reply(
+                tg, chatId,
+                "Круг " + std::to_string(chosen) + " из " +
+                    std::to_string(game::ClassRules::kInitialCircles) +
+                    " выбран.\n" + views::sheetCard(cat, *sheet));
+            sendCircleChoice(tg, cat, chatId, *sheet, chosen);
+            return;
+        }
+        session.newCharCircles = 0;  // диалог создания завершён
         CommandBus::reply(tg, chatId,
-                          "Круг выбран.\n" + views::sheetCard(cat, *sheet));
+                          "Начальные круги выбраны — персонаж «" +
+                              sheet->character.name + "» готов.\n" +
+                              views::sheetCard(cat, *sheet));
     });
 }
 
