@@ -29,7 +29,8 @@ std::string artifactName(const repository::Catalog& cat, int artifactId) {
 void sendArtifacts(TgBot::Bot& tg, const repository::Catalog& cat,
                    const model::CharacterSheet& sheet, std::int64_t chatId) {
     std::ostringstream text;
-    text << "«" << sheet.character.name << "» — артефакты:\n";
+    text << "💎 «" << sheet.character.name << "» — артефакты ("
+         << views::worldName(cat, sheet.character.worldId) << "):\n";
     auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
 
     text << "Надетые:\n";
@@ -80,10 +81,9 @@ void sendArtifacts(TgBot::Bot& tg, const repository::Catalog& cat,
     if (!hasFree)
         text << "  нет (выдача ГМ: /artifacts <id или название>)\n";
 
-    if (keyboard->inlineKeyboard.empty())
-        tg.getApi().sendMessage(chatId, text.str());
-    else
-        tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
+    keyboard->inlineKeyboard.push_back(
+        {cbButton("sh:inv", "🎒 Вещи"), cbButton("sh:sheet", "← К листу")});
+    tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
 }
 
 // Текст результата статуса (выдача/экипировка/снятие).
@@ -176,6 +176,21 @@ void registerArtifacts(CommandBus& bus, TgBot::Bot& tg,
                     if (status == game::ArtifactStatus::Ok)
                         sendArtifacts(tg, cat, *sheet, chatId);
                 });
+
+    // Кнопка «💎 Артефакты» на листе персонажа и в инвентаре.
+    bus.callback("sh:artifacts",
+                 [&tg, &chars, &cat](TgBot::CallbackQuery::Ptr query) {
+                     const std::int64_t chatId = CommandBus::chatIdOf(query);
+                     const auto sheet = chars.activeSheet(chatId);
+                     if (!sheet) {
+                         CommandBus::reply(
+                             tg, chatId,
+                             "Активный персонаж не выбран. Список: "
+                             "/characters.");
+                         return;
+                     }
+                     sendArtifacts(tg, cat, *sheet, chatId);
+                 });
 
     // Надеть в слот шаблона (правило незанятости слота).
     bus.callback("af:on:", [&tg, &chars, &artifacts,

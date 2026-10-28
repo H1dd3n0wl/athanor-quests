@@ -2,17 +2,31 @@
 
 #include "keyboards.hpp"
 #include "views/catalog_views.hpp"
+#include "views/sheet_view.hpp"
 
 #include <cstdint>
-#include <map>
-#include <set>
 #include <sstream>
+#include <string>
+#include <vector>
 
 namespace bot::inv {
 
 namespace {
 
-// Короткая причина по статусу проверки (для строки списка).
+std::string slotName(const repository::Catalog& cat, int slotId) {
+    const model::EquipmentSlot* slot =
+        repository::byId(cat.equipmentSlots, cat.equipmentSlotIdx, slotId);
+    return slot ? slot->name : "?";
+}
+
+std::string rarityName(const repository::Catalog& cat, int rarityId) {
+    const model::Rarity* rarity =
+        repository::byId(cat.rarities, cat.rarityIdx, rarityId);
+    return rarity ? rarity->name : "?";
+}
+
+// Короткая причина по статусу проверки (для строки списка). Пустая строка —
+// предмет не экипировка: в списке вещей такие строки не шумят пометками.
 std::string equipStatusLine(const game::EquipResult& result) {
     switch (result.status) {
         case game::EquipStatus::Ok:
@@ -22,7 +36,7 @@ std::string equipStatusLine(const game::EquipResult& result) {
         case game::EquipStatus::UnknownItem:
             return "✗ нет в инвентаре";
         case game::EquipStatus::NotEquipment:
-            return "✗ не экипировка";
+            return "";
         case game::EquipStatus::NoSlot:
             return "✗ нет слота (тип Other)";
         case game::EquipStatus::UnknownSlot:
@@ -44,69 +58,76 @@ std::string equipStatusLine(const game::EquipResult& result) {
     return "";
 }
 
-// Полный экран инвентаря: экипировка по слотам + ненадетые экземпляры с
-// результатом checkEquip и кнопками действия.
+// Полный экран вещей: экипировка по слотам + ненадетые экземпляры с
+// результатом checkEquip и кнопками действия. Одинаковые вещи (один шаблон)
+// собраны в строку «×N», действия — на каждый экземпляр.
 void sendInventory(TgBot::Bot& tg, const repository::Catalog& cat,
                    game::EquipmentService& equipment,
                    const model::CharacterSheet& sheet, std::int64_t chatId) {
     std::ostringstream text;
-    text << "«" << sheet.character.name << "» — инвентарь:\n";
-
+    text << "🎒 «" << sheet.character.name << "» — вещи ("
+         << views::worldName(cat, sheet.character.worldId) << ")\n";
     auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
 
     // Слоты экипировки (только занятые).
-    text << "Экипировка:\n";
-    bool hasEquipped = false;
-    std::set<int> equippedInstances;
+    text << "Экипировка\n";
+    if (sheet.equipment.empty()) text << "  ничего не надето\n";
     for (const auto& [slotId, instanceId] : sheet.equipment) {
-        hasEquipped = true;
-        equippedInstances.insert(instanceId);
-        const model::EquipmentSlot* slot =
-            repository::byId(cat.equipmentSlots, cat.equipmentSlotIdx, slotId);
         const model::ItemInstance* instance = sheet.findItem(instanceId);
         const model::ItemTemplate* tpl =
             instance ? repository::byId(cat.items, cat.itemIdx,
                                         instance->templateId)
                      : nullptr;
-        text << "  " << (slot ? slot->name : std::string("?")) << ": "
+        text << "  " << slotName(cat, slotId) << ": "
              << (tpl ? tpl->name : std::string("?"));
-        if (tpl) {
-            const model::Rarity* rarity = repository::byId(
-                cat.rarities, cat.rarityIdx, tpl->rarityId);
-            text << " [" << (rarity ? rarity->name : std::string("?")) << "]";
-        }
+        if (tpl) text << " [" << rarityName(cat, tpl->rarityId) << "]";
         text << "\n";
         keyboard->inlineKeyboard.push_back(
-            {cbButton("iv:off:" + std::to_string(slotId), "Снять")});
+            {cbButton("iv:off:" + std::to_string(slotId),
+                      "Снять: " + slotName(cat, slotId))});
     }
-    if (!hasEquipped) text << "  ничего не надето\n";
 
-    // Ненадетые экземпляры.
-    text << "Инвентарь:\n";
+    // Ненадетые экземпляры, свёрнутые по шаблону.
+    text << "Инвентарь\n";
     bool hasLoose = false;
-    for (const model::ItemInstance& instance : sheet.items) {
-        if (equippedInstances.count(instance.id)) continue;
+    for (const views::ItemGroup& group : views::groupItems(cat, sheet)) {
+        std::vector<int> loose;
+        for (const int instanceId : group.instanceIds)
+            if (!sheet.isEquipped(instanceId)) loose.push_back(instanceId);
+        if (loose.empty()) continue;
         hasLoose = true;
-        const model::ItemTemplate* tpl =
-            repository::byId(cat.items, cat.itemIdx, instance.templateId);
-        if (!tpl) continue;
-        const model::Rarity* rarity =
-            repository::byId(cat.rarities, cat.rarityIdx, tpl->rarityId);
-        text << "  #" << instance.id << ". " << tpl->name << " ["
-             << (rarity ? rarity->name : std::string("?")) << "] — ";
 
-        const game::EquipResult check = equipment.checkEquip(sheet, instance.id);
-        text << equipStatusLine(check) << "\n";
-        if (check.allowed())
+        const model::ItemTemplate* tpl =
+            repository::byId(cat.items, cat.itemIdx, group.templateId);
+        // Проверка зависит от шаблона и листа, а не от экземпляра.
+        const game::EquipResult check =
+            equipment.checkEquip(sheet, loose.front());
+
+        text << "  " << (tpl ? tpl->name : std::string("?"));
+        if (loose.size() > 1) text << " ×" << loose.size();
+        // Редкость — только у экипировки: у прочих вещей это шум.
+        if (tpl && check.status != game::EquipStatus::NotEquipment)
+            text << " [" << rarityName(cat, tpl->rarityId) << "]";
+        if (const std::string status = equipStatusLine(check); !status.empty())
+            text << " — " << status;
+        text << "\n";
+
+        if (!check.allowed()) continue;
+        for (const int instanceId : loose) {
+            std::string label = "Надеть";
+            // Несколько одинаковых вещей — уточняем экземпляр.
+            if (loose.size() > 1)
+                label += " #" + std::to_string(instanceId);
             keyboard->inlineKeyboard.push_back(
-                {cbButton("iv:on:" + std::to_string(instance.id), "Надеть")});
+                {cbButton("iv:on:" + std::to_string(instanceId), label)});
+        }
     }
     if (!hasLoose) text << "  пусто (выдать: /give)\n";
 
-    if (keyboard->inlineKeyboard.empty())
-        tg.getApi().sendMessage(chatId, text.str());
-    else
-        tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
+    keyboard->inlineKeyboard.push_back(
+        {cbButton("sh:artifacts", "💎 Артефакты"),
+         cbButton("sh:sheet", "← К листу")});
+    tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
 }
 
 }  // namespace
@@ -128,6 +149,20 @@ void registerInventory(CommandBus& bus, TgBot::Bot& tg,
                     }
                     sendInventory(tg, cat, equipment, *sheet, chatId);
                 });
+
+    // Кнопка «🎒 Вещи» на листе персонажа.
+    bus.callback("sh:inv", [&tg, &chars, &equipment,
+                            &cat](TgBot::CallbackQuery::Ptr query) {
+        const std::int64_t chatId = CommandBus::chatIdOf(query);
+        const auto sheet = chars.activeSheet(chatId);
+        if (!sheet) {
+            CommandBus::reply(tg, chatId,
+                              "Активный персонаж не выбран. Список: "
+                              "/characters.");
+            return;
+        }
+        sendInventory(tg, cat, equipment, *sheet, chatId);
+    });
 
     // Надеть: полные правила EquipmentService (слот, замена, редкость по
     // «Древнему мастерству», обязательные навыки); причина отказа

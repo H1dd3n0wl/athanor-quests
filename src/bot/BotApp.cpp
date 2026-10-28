@@ -6,6 +6,7 @@
 #include "init_db.hpp"
 #include "inventory.hpp"
 #include "keyboards.hpp"
+#include "portals.hpp"
 #include "training.hpp"
 #include "wiki.hpp"
 #include "views/sheet_view.hpp"
@@ -36,9 +37,10 @@ BotApp::BotApp(const app::Config& cfg)
       training_(dao_, cat_),
       equipment_(dao_, cat_),
       artifacts_(dao_, cat_),
+      travel_(dao_, cat_, characters_),
       tg_(cfg.botToken),
       bus_(tg_) {
-    // Схема: V1 только на пустой базе (не идемпотентна), V2–V5 повторяемы.
+    // Схема: V1 только на пустой базе (не идемпотентна), V2–V6 повторяемы.
     {
         // Применение V1 — вне блока nontransaction: pqxx не разрешает
         // открывать work, пока живёт другой объект транзакции.
@@ -57,6 +59,7 @@ BotApp::BotApp(const app::Config& cfg)
     apply_migration(conn_, cfg.migrationsDir + "/V3__character_ext.sql");
     apply_migration(conn_, cfg.migrationsDir + "/V4__skill_training.sql");
     apply_migration(conn_, cfg.migrationsDir + "/V5__item_equipment.sql");
+    apply_migration(conn_, cfg.migrationsDir + "/V6__world_portals.sql");
 
     cat_ = repository::loadCatalog(conn_);
 
@@ -75,6 +78,7 @@ BotApp::BotApp(const app::Config& cfg)
     assets::registerAssets(bus_, tg_, characters_, cat_);
     inv::registerInventory(bus_, tg_, characters_, equipment_, cat_);
     af::registerArtifacts(bus_, tg_, characters_, artifacts_, cat_);
+    tp::registerPortals(bus_, tg_, characters_, travel_, cat_);
 }
 
 void BotApp::run() {
@@ -130,7 +134,9 @@ void BotApp::registerHandlers() {
             "/creature, /fraction, /horse, /stone, /potion, /artifact.\n"
             "Персонаж: /characters, /newchar, /character, /train, "
             "/resurrect (гибель: −уровень×5 рр).\n"
-            "Инвентарь: /inventory, /give, /artifacts, /wallet.");
+            "Инвентарь: /inventory, /give, /artifacts, /wallet.\n"
+            "Путешествия: /portal — переход в другой мир с 15 уровня "
+            "(имущество остаётся).");
     });
 
     // Текст без команды: либо кнопка главного меню (установка раздела +

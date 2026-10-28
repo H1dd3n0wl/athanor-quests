@@ -7,6 +7,7 @@
 #include "CharacterService.hpp"
 #include "EquipmentService.hpp"
 #include "TrainingService.hpp"
+#include "TravelService.hpp"
 #include "dao/Catalog.hpp"
 #include "dao/CharacterDao.hpp"
 
@@ -46,6 +47,9 @@ private:
     game::TrainingService training_;
     game::EquipmentService equipment_;
     game::ArtifactService artifacts_;
+    // Портал между измерениями: держит DAO, справочник и CharacterService,
+    // чтобы после перехода перечитать лист уже в новом мире.
+    game::TravelService travel_;
     TgBot::Bot tg_;
     SessionStore sessions_;
     CommandBus bus_;

@@ -184,23 +184,53 @@ void createFromDraft(TgBot::Bot& tg, SessionStore& sessions,
                           views::sheetCard(cat, sheet));
 }
 
-// Лист персонажа с кнопкой «Все навыки» — единая точка отрисовки для
-// /character и возврата из вложенных экранов (sh:sheet).
-void sendSheet(TgBot::Bot& tg, game::CharacterService& chars,
-               const repository::Catalog& cat, std::int64_t chatId) {
+// Экран заклинаний: полный список по мирам с кругом, стихиями и ценой в
+// мане (на листе — только имена).
+void sendSpells(TgBot::Bot& tg, game::CharacterService& chars,
+                const repository::Catalog& cat, std::int64_t chatId) {
     const auto sheet = chars.activeSheet(chatId);
     if (!sheet) {
-        CommandBus::reply(
-            tg, chatId,
-            "Активный персонаж не выбран. Список: /characters, создание: "
-            "/newchar.");
+        CommandBus::reply(tg, chatId,
+                          "Активный персонаж не выбран. Список: /characters.");
         return;
     }
     auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
-    keyboard->inlineKeyboard.push_back(
-        {cbButton("sk:list:0", "📚 Все навыки")});
-    tg.getApi().sendMessage(chatId, views::sheetCard(cat, *sheet), nullptr,
+    keyboard->inlineKeyboard.push_back({cbButton("sh:sheet", "← К листу")});
+    tg.getApi().sendMessage(chatId, views::spellsScreen(cat, *sheet), nullptr,
                             nullptr, keyboard);
+}
+
+// Экран армии: лошади текущего мира с описанием (скорость живёт там).
+void sendArmy(TgBot::Bot& tg, game::CharacterService& chars,
+              const repository::Catalog& cat, std::int64_t chatId) {
+    const auto sheet = chars.activeSheet(chatId);
+    if (!sheet) {
+        CommandBus::reply(tg, chatId,
+                          "Активный персонаж не выбран. Список: /characters.");
+        return;
+    }
+    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+    keyboard->inlineKeyboard.push_back({cbButton("sh:sheet", "← К листу")});
+    tg.getApi().sendMessage(chatId, views::armyScreen(cat, *sheet), nullptr,
+                            nullptr, keyboard);
+}
+
+// Экран «что осталось в другом мире»: вещи, экипировка, артефакты и
+// лошади, оставленные за порталом. Только чтение.
+void sendElsewhere(TgBot::Bot& tg, game::CharacterService& chars,
+                   const repository::Catalog& cat, std::int64_t chatId,
+                   int worldId) {
+    const auto sheet = chars.activeSheet(chatId);
+    if (!sheet) {
+        CommandBus::reply(tg, chatId,
+                          "Активный персонаж не выбран. Список: /characters.");
+        return;
+    }
+    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+    keyboard->inlineKeyboard.push_back({cbButton("sh:sheet", "← К листу")});
+    tg.getApi().sendMessage(chatId,
+                            views::elsewhereScreen(cat, *sheet, worldId),
+                            nullptr, nullptr, keyboard);
 }
 
 // Экран «Все навыки»: свёрнутый по ступеням список листа, постранично. Из
@@ -288,6 +318,44 @@ void sendSkillCard(TgBot::Bot& tg, game::CharacterService& chars,
 
 }  // namespace
 
+// Лист персонажа с кнопками разделов — единая точка отрисовки для
+// /character и возврата из вложенных экранов (sh:sheet). Структура повторяет
+// учёт геймсмастера: короткие блоки на экране, полные списки — за кнопками.
+// Публичная, чтобы портал мог перерисовать лист после перехода (см.
+// portals.cpp).
+void sendSheet(TgBot::Bot& tg, game::CharacterService& chars,
+               const repository::Catalog& cat, std::int64_t chatId) {
+    const auto sheet = chars.activeSheet(chatId);
+    if (!sheet) {
+        CommandBus::reply(
+            tg, chatId,
+            "Активный персонаж не выбран. Список: /characters, создание: "
+            "/newchar.");
+        return;
+    }
+    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+    keyboard->inlineKeyboard.push_back(
+        {cbButton("sh:inv", "🎒 Вещи"), cbButton("sk:list:0", "📚 Навыки")});
+    keyboard->inlineKeyboard.push_back(
+        {cbButton("sh:spells", "✨ Заклинания"),
+         cbButton("sh:artifacts", "💎 Артефакты")});
+    keyboard->inlineKeyboard.push_back(
+        {cbButton("sh:army", "🐎 Армия"), cbButton("tp:list", "🚪 Портал")});
+    // Что осталось в других мирах — отдельная кнопка на каждый мир.
+    if (!sheet->elsewhere.empty()) {
+        std::vector<TgBot::InlineKeyboardButton::Ptr> nav;
+        for (const model::ElsewhereWorld& entry : sheet->elsewhere)
+            nav.push_back(cbButton(
+                "sh:else:" + std::to_string(entry.worldId),
+                "🌍 " + (entry.worldId == 0
+                             ? std::string("вне мира")
+                             : views::worldName(cat, entry.worldId))));
+        keyboard->inlineKeyboard.push_back(nav);
+    }
+    tg.getApi().sendMessage(chatId, views::sheetCard(cat, *sheet), nullptr,
+                            nullptr, keyboard);
+}
+
 void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
                        SessionStore& sessions, game::CharacterService& chars,
                        repository::CharacterDao& dao,
@@ -318,6 +386,28 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
                  [&tg, &chars, &cat](TgBot::CallbackQuery::Ptr query) {
                      sendSheet(tg, chars, cat,
                                CommandBus::chatIdOf(query));
+                 });
+
+    // Экраны разделов листа: заклинания, армия, имущество другого мира.
+    // «Вещи» (sh:inv) открывает инвентарь, «Артефакты» (sh:artifacts) —
+    // экран артефактов; их колбэки регистрируют свои модули.
+    bus.callback("sh:spells",
+                 [&tg, &chars, &cat](TgBot::CallbackQuery::Ptr query) {
+                     sendSpells(tg, chars, cat, CommandBus::chatIdOf(query));
+                 });
+
+    bus.callback("sh:army",
+                 [&tg, &chars, &cat](TgBot::CallbackQuery::Ptr query) {
+                     sendArmy(tg, chars, cat, CommandBus::chatIdOf(query));
+                 });
+
+    bus.callback("sh:else:",
+                 [&tg, &chars, &cat](TgBot::CallbackQuery::Ptr query) {
+                     const std::string& data = query->data.value_or("");
+                     // "sh:else:" — 8 символов, дальше id мира.
+                     sendElsewhere(tg, chars, cat,
+                                   CommandBus::chatIdOf(query),
+                                   std::stoi(data.substr(8)));
                  });
 
     // Экран «Все навыки» (страница свёрнутого списка) и карточка навыка.

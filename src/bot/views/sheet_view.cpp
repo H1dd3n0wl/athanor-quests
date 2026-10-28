@@ -3,16 +3,26 @@
 #include "ClassRules.hpp"
 
 #include <algorithm>
-#include <array>
+#include <map>
 #include <sstream>
 
 namespace bot::views {
 
 namespace {
 
+// Разделитель блоков листа — как линии в учёте гейммастера
+// (diagrams/template.txt).
+constexpr const char* kRule = "──────────────";
+
 std::string worldName(const repository::Catalog& cat, int worldId) {
     const model::World* w = repository::byId(cat.worlds, cat.worldIdx, worldId);
     return w ? w->name : "—";
+}
+
+// Мир 0 — «вне мира»: вещь без владельца/склада (item_instance.world_id
+// NULL) или предмет, потерявший мир.
+std::string worldLabel(const repository::Catalog& cat, int worldId) {
+    return worldId == 0 ? "вне мира" : worldName(cat, worldId);
 }
 
 std::string className(const repository::Catalog& cat,
@@ -21,6 +31,40 @@ std::string className(const repository::Catalog& cat,
     const model::CharacterClass* cls =
         repository::byId(cat.classes, cat.classIdx, *classId);
     return cls ? cls->name : "—";
+}
+
+// Конвенция проекта: Атанор — рр, остальные миры — сс (см.
+// CharacterService::worldWallet, /wallet и цены обучения).
+bool isAthanor(const repository::Catalog& cat, int worldId) {
+    return worldName(cat, worldId) == "Атанор";
+}
+
+// Псевдонор — второй мир со своей системой навыков (Легендариум, без очков
+// прокачки). В листе его навыки собраны в отдельную группу, чтобы длинные
+// лестницы «Древнего мастерства»/«Владения оружием» не смешивались с
+// классовыми. Имя мира — конвенция проекта (см. TrainingService/ClassRules).
+const model::World* pseudonorWorld(const repository::Catalog& cat) {
+    for (const auto& world : cat.worlds)
+        if (world.name == "Псевдонор") return &world;
+    return nullptr;
+}
+
+// Имя мира, которому принадлежит сс-кошелёк (Псевдонор), для второй
+// строки кошелька.
+std::string ccWorldName(const repository::Catalog& cat) {
+    const model::World* pseudonor = pseudonorWorld(cat);
+    return pseudonor ? pseudonor->name : std::string("другом мире");
+}
+
+// Полоска маны: 10 клеток, заполнение пропорционально текущему запасу.
+std::string manaBar(int current, int maximum) {
+    constexpr int kCells = 10;
+    const int filled = maximum > 0
+                           ? std::clamp(current * kCells / maximum, 0, kCells)
+                           : 0;
+    std::string bar;
+    for (int i = 0; i < kCells; ++i) bar += i < filled ? "█" : "░";
+    return bar;
 }
 
 // Имена записей каталога по списку id через запятую.
@@ -37,37 +81,50 @@ std::string namesOf(const std::vector<T>& vec,
     return out.empty() ? "—" : out;
 }
 
-// Полоска маны: 10 клеток, заполнение пропорционально текущему запасу.
-std::string manaBar(int current, int maximum) {
-    constexpr int kCells = 10;
-    const int filled = maximum > 0
-                           ? std::clamp(current * kCells / maximum, 0, kCells)
-                           : 0;
-    std::string bar;
-    for (int i = 0; i < kCells; ++i) bar += i < filled ? "█" : "░";
-    return bar;
+// Перечисление через запятую с обрезкой: не больше limit имён, дальше
+// «… +N» (полные списки — на экранах разделов).
+std::string joinCapped(const std::vector<std::string>& names,
+                       std::size_t limit) {
+    const std::size_t shown = std::min(names.size(), limit);
+    std::string out;
+    for (std::size_t i = 0; i < shown; ++i) {
+        if (i) out += ", ";
+        out += names[i];
+    }
+    if (names.size() > shown)
+        out += " … +" + std::to_string(names.size() - shown);
+    return out;
 }
 
-// Псевдонор — второй мир со своей системой навыков (Легендариум, без очков
-// прокачки). В листе его навыки собраны в отдельную группу, чтобы длинные
-// лестницы «Древнего мастерства»/«Владения оружием» не смешивались с
-// классовыми. Имя мира — конвенция проекта (см. TrainingService/ClassRules).
-const model::World* pseudonorWorld(const repository::Catalog& cat) {
-    for (const auto& world : cat.worlds)
-        if (world.name == "Псевдонор") return &world;
-    return nullptr;
+std::string rarityName(const repository::Catalog& cat, int rarityId) {
+    const model::Rarity* rarity =
+        repository::byId(cat.rarities, cat.rarityIdx, rarityId);
+    return rarity ? rarity->name : "?";
 }
 
-// Группа навыков листа: номер для сортировки и заголовок. Порядок групп —
-// родная ветка (0), прочие ветки (100 + id класса), безклассовые (800),
-// Псевдонор (900): его длинные лестницы не должны разрывать классовую ветку.
-int groupOrderOf(const model::CharacterSheet& sheet, const model::Skill& skill,
-                 const model::World* pseudonor) {
-    if (pseudonor && skill.worldId == pseudonor->id) return 900;
-    if (!skill.classId) return 800;
-    return *skill.classId == sheet.character.classId.value_or(0)
-               ? 0
-               : 100 + *skill.classId;
+std::string slotName(const repository::Catalog& cat, int slotId) {
+    const model::EquipmentSlot* slot =
+        repository::byId(cat.equipmentSlots, cat.equipmentSlotIdx, slotId);
+    return slot ? slot->name : "?";
+}
+
+std::string artifactSlotName(const repository::Catalog& cat, int slotId) {
+    const model::ArtifactSlot* slot =
+        repository::byId(cat.artifactSlots, cat.artifactSlotIdx, slotId);
+    return slot ? slot->name : "?";
+}
+
+// Стихии заклинания через запятую.
+std::string elementsLine(const repository::Catalog& cat,
+                         const std::vector<int>& elementIds) {
+    std::string out;
+    for (const int id : elementIds) {
+        const model::Element* element =
+            repository::byId(cat.elements, cat.elementIdx, id);
+        if (!out.empty()) out += ", ";
+        out += element ? element->name : std::string("?");
+    }
+    return out;
 }
 
 // Категория навыка римскими: в правилах категории нумеруются I..VI.
@@ -77,12 +134,72 @@ std::string romanCategory(int value) {
                                     : std::to_string(value);
 }
 
-std::string groupTitleOf(const repository::Catalog& cat,
-                         const model::Skill& skill,
-                         const model::World* pseudonor) {
+// Группа навыков листа: номер для сортировки и заголовок. Порядок групп —
+// родная ветка (0), прочие ветки (100 + id класса), безклассовые (800),
+// Псевдонор (900): его длинные лестницы не должны разрывать классовую ветку.
+// Дополнительные навыки идут отдельными группами после всех (2000 + мир).
+int branchOrderOf(const model::CharacterSheet& sheet,
+                  const model::Skill& skill, const model::World* pseudonor) {
+    if (pseudonor && skill.worldId == pseudonor->id) return 900;
+    if (!skill.classId) return 800;
+    return *skill.classId == sheet.character.classId.value_or(0)
+               ? 0
+               : 100 + *skill.classId;
+}
+
+std::string branchTitleOf(const repository::Catalog& cat,
+                          const model::Skill& skill,
+                          const model::World* pseudonor) {
     if (pseudonor && skill.worldId == pseudonor->id) return pseudonor->name;
     if (skill.classId) return className(cat, skill.classId);
     return worldName(cat, skill.worldId);
+}
+
+// Строка навыков одной ветки: заголовок и имена через запятую.
+struct SkillGroup {
+    int order = 0;
+    std::string title;
+    std::vector<int> ids;
+};
+
+// Свёрнутые навыки листа, разложенные по группам: обычные — по веткам,
+// дополнительные — по мирам в конце (как «Допы:» в учёте гейммастера).
+std::vector<SkillGroup> skillGroups(const repository::Catalog& cat,
+                                    const model::CharacterSheet& sheet,
+                                    const game::SkillFamilies& families) {
+    const std::vector<int> shown = collapsedSkills(cat, sheet, families);
+    const model::World* pseudonor = pseudonorWorld(cat);
+    const model::SkillType* additional = nullptr;
+    for (const auto& type : cat.skillTypes)
+        if (type.name == "Дополнительный") additional = &type;
+
+    std::vector<SkillGroup> groups;
+    std::map<int, std::vector<int>> extras;  // мир -> дополнительные навыки
+    for (const int id : shown) {
+        const model::Skill* skill =
+            repository::byId(cat.skills, cat.skillIdx, id);
+        if (!skill) continue;
+        if (additional && skill->typeId == additional->id) {
+            extras[skill->worldId].push_back(id);
+            continue;
+        }
+        const int order = branchOrderOf(sheet, *skill, pseudonor);
+        if (groups.empty() || groups.back().order != order)
+            groups.push_back({order, branchTitleOf(cat, *skill, pseudonor), {}});
+        groups.back().ids.push_back(id);
+    }
+    // Дополнительные — после основных, по миру (Атанор раньше Псевдонора).
+    for (auto& [worldId, ids] : extras)
+        groups.push_back({2000 + worldId,
+                          "Дополнительные (" + worldLabel(cat, worldId) + ")",
+                          std::move(ids)});
+    return groups;
+}
+
+// Стоимость заклинания в мане одной строкой.
+std::string manaCostText(int level) {
+    return count(game::ClassRules::spellManaCost(level), "мана", "маны",
+                 "маны");
 }
 
 }  // namespace
@@ -100,26 +217,211 @@ std::string count(int value, const char* one, const char* few,
     return std::to_string(value) + " " + form;
 }
 
+std::string itemName(const repository::Catalog& cat, int templateId) {
+    const model::ItemTemplate* item =
+        repository::byId(cat.items, cat.itemIdx, templateId);
+    return item ? item->name : std::string("?");
+}
+
+std::vector<ItemGroup> groupItems(const repository::Catalog& cat,
+                                  const model::CharacterSheet& sheet) {
+    // Одинаковые вещи (один шаблон) показываются одной строкой с «×N».
+    std::map<int, ItemGroup> byTemplate;
+    for (const model::ItemInstance& item : sheet.items) {
+        ItemGroup& group = byTemplate[item.templateId];
+        group.templateId = item.templateId;
+        group.instanceIds.push_back(item.id);
+    }
+    std::vector<ItemGroup> out;
+    out.reserve(byTemplate.size());
+    for (auto& [templateId, group] : byTemplate) {
+        std::sort(group.instanceIds.begin(), group.instanceIds.end());
+        out.push_back(std::move(group));
+    }
+    // По имени шаблона — предсказуемый порядок списка вещей.
+    std::sort(out.begin(), out.end(), [&cat](const ItemGroup& a,
+                                             const ItemGroup& b) {
+        const std::string nameA = itemName(cat, a.templateId);
+        const std::string nameB = itemName(cat, b.templateId);
+        if (nameA != nameB) return nameA < nameB;
+        return a.templateId < b.templateId;
+    });
+    return out;
+}
+
+std::string moneyBlock(const repository::Catalog& cat,
+                       const model::CharacterSheet& sheet) {
+    const model::Character& ch = sheet.character;
+    std::ostringstream out;
+    out << "💰 ";
+    if (isAthanor(cat, ch.worldId)) {
+        out << ch.moneyPp << " рр";
+        if (ch.moneyCc != 0 || ch.legendariumAmount != 0) {
+            out << "\n   в " << ccWorldName(cat) << ": " << ch.moneyCc
+                << " сс";
+            if (ch.legendariumAmount != 0)
+                out << " · " << ch.legendariumAmount << " L";
+        }
+    } else {
+        out << ch.moneyCc << " сс";
+        if (ch.legendariumAmount != 0)
+            out << " · " << ch.legendariumAmount << " L";
+        if (ch.moneyPp != 0)
+            out << "\n   в Атаноре: " << ch.moneyPp << " рр";
+    }
+    return out.str();
+}
+
 std::string equipmentBlock(const repository::Catalog& cat,
                            const model::CharacterSheet& sheet) {
-    if (sheet.equipment.empty()) return "Экипировка: ничего не надето.";
-    std::string out = "Экипировка: ";
+    if (sheet.equipment.empty()) return "🎒 Экипировка: ничего не надето.";
+    std::string out = "🎒 Экипировка: ";
     bool first = true;
     for (const auto& [slotId, instanceId] : sheet.equipment) {
-        const model::EquipmentSlot* slot =
-            repository::byId(cat.equipmentSlots, cat.equipmentSlotIdx, slotId);
         const model::ItemInstance* item = sheet.findItem(instanceId);
         if (!first) out += " · ";
         first = false;
-        const model::ItemTemplate* tpl =
-            item ? repository::byId(cat.items, cat.itemIdx, item->templateId)
-                 : nullptr;
-        out += tpl ? tpl->name : std::string("?");
+        out += item ? itemName(cat, item->templateId) : std::string("?");
         out += " (";
-        out += slot ? slot->name : std::string("?");
+        out += slotName(cat, slotId);
         out += ")";
     }
     return out;
+}
+
+std::string itemsBlock(const repository::Catalog& cat,
+                       const model::CharacterSheet& sheet,
+                       std::size_t limit) {
+    std::vector<std::string> names;
+    int loose = 0;
+    for (const ItemGroup& group : groupItems(cat, sheet)) {
+        int count = 0;
+        for (const int instanceId : group.instanceIds)
+            if (!sheet.isEquipped(instanceId)) ++count;
+        if (count == 0) continue;  // всё надето — это строка экипировки
+        loose += count;
+        std::string name = itemName(cat, group.templateId);
+        if (count > 1) name += " ×" + std::to_string(count);
+        names.push_back(std::move(name));
+    }
+    if (names.empty()) return "📦 Вещи: —";
+    return "📦 Вещи (" + std::to_string(loose) + "): " +
+           joinCapped(names, limit);
+}
+
+std::string spellsBlock(const repository::Catalog& cat,
+                        const model::CharacterSheet& sheet,
+                        std::size_t limit) {
+    if (sheet.spellIds.empty()) return "✨ Заклинания: —";
+    std::vector<std::string> names;
+    names.reserve(sheet.spellIds.size());
+    for (const int id : sheet.spellIds) {
+        const model::Spell* spell =
+            repository::byId(cat.spells, cat.spellIdx, id);
+        names.push_back(spell ? spell->name : std::string("?"));
+    }
+    return "✨ Заклинания (" + std::to_string(names.size()) + "): " +
+           joinCapped(names, limit);
+}
+
+std::string artifactsBlock(const repository::Catalog& cat,
+                           const model::CharacterSheet& sheet,
+                           std::size_t limit) {
+    if (sheet.artifactIds.empty()) return "💎 Артефакты: —";
+    // Надетые помечаются слотом, свободные — без пометки: «не надет» на
+    // каждой строке только засоряет лист (подробности — /artifacts).
+    std::map<int, int> wornByArtifact;  // artifact_id -> slot_id
+    for (const auto& [slotId, artifactId] : sheet.artifactSlots)
+        wornByArtifact[artifactId] = slotId;
+
+    std::vector<std::string> names;
+    names.reserve(sheet.artifactIds.size());
+    for (const int id : sheet.artifactIds) {
+        const model::Artifact* artifact =
+            repository::byId(cat.artifacts, cat.artifactIdx, id);
+        std::string name = artifact ? artifact->name : std::string("?");
+        if (const auto it = wornByArtifact.find(id);
+            it != wornByArtifact.end())
+            name += " (" + artifactSlotName(cat, it->second) + ")";
+        names.push_back(std::move(name));
+    }
+    return "💎 Артефакты (" + std::to_string(names.size()) + "): " +
+           joinCapped(names, limit);
+}
+
+std::string armyBlock(const repository::Catalog& cat,
+                      const model::CharacterSheet& sheet,
+                      std::size_t limit) {
+    if (sheet.horseIds.empty()) return "🐎 Армия: —";
+    std::vector<std::string> names;
+    names.reserve(sheet.horseIds.size());
+    for (const int id : sheet.horseIds) {
+        const model::Horse* horse =
+            repository::byId(cat.horses, cat.horseIdx, id);
+        names.push_back(horse ? horse->name : std::string("?"));
+    }
+    return "🐎 Армия (" + std::to_string(names.size()) + "): " +
+           joinCapped(names, limit);
+}
+
+std::string elsewhereBlock(const repository::Catalog& cat,
+                           const model::CharacterSheet& sheet) {
+    std::ostringstream out;
+    for (const model::ElsewhereWorld& entry : sheet.elsewhere) {
+        std::vector<std::string> parts;
+        if (!entry.items.empty())
+            parts.push_back(count(static_cast<int>(entry.items.size()),
+                                  "вещь", "вещи", "вещей"));
+        if (!entry.artifactIds.empty())
+            parts.push_back(count(static_cast<int>(entry.artifactIds.size()),
+                                  "артефакт", "артефакта", "артефактов"));
+        if (!entry.horseIds.empty())
+            parts.push_back(count(static_cast<int>(entry.horseIds.size()),
+                                  "лошадь", "лошади", "лошадей"));
+        if (parts.empty()) continue;
+        if (out.tellp() > 0) out << "\n";
+        out << "🌍 " << worldLabel(cat, entry.worldId) << ": ";
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            if (i) out << " · ";
+            out << parts[i];
+        }
+    }
+    return out.str();
+}
+
+std::string skillsSection(const repository::Catalog& cat,
+                          const model::CharacterSheet& sheet,
+                          const game::SkillFamilies& families,
+                          std::size_t perGroup) {
+    const std::vector<int> shown = collapsedSkills(cat, sheet, families);
+    if (shown.empty()) return "📚 Навыки: —";
+
+    // «Семейство» в шапке — только ступенчатые линии; одиночные навыки
+    // считаются навыками, а не строками, чтобы шапка не путала.
+    int familyLines = 0;
+    for (const int id : shown)
+        if (families.sizeOf(id) > 1) ++familyLines;
+
+    std::ostringstream out;
+    out << "📚 Навыки ("
+        << count(static_cast<int>(sheet.skillIds.size()), "навык", "навыка",
+                 "навыков")
+        << ")";
+    // «ступени схлопнуты» — только если схлопывать действительно есть что.
+    if (familyLines > 0) out << " · ступени схлопнуты";
+
+    for (const SkillGroup& group : skillGroups(cat, sheet, families)) {
+        if (group.ids.empty()) continue;
+        std::vector<std::string> names;
+        names.reserve(group.ids.size());
+        for (const int id : group.ids) {
+            const model::Skill* skill =
+                repository::byId(cat.skills, cat.skillIdx, id);
+            names.push_back(skill ? skill->name : std::string("?"));
+        }
+        out << "\n" << group.title << "\n  " << joinCapped(names, perGroup);
+    }
+    return out.str();
 }
 
 std::vector<int> collapsedSkills(const repository::Catalog& cat,
@@ -133,53 +435,13 @@ std::vector<int> collapsedSkills(const repository::Catalog& cat,
         const model::Skill* sa = repository::byId(cat.skills, cat.skillIdx, a);
         const model::Skill* sb = repository::byId(cat.skills, cat.skillIdx, b);
         if (!sa || !sb) return a < b;
-        const int oa = groupOrderOf(sheet, *sa, pseudonor);
-        const int ob = groupOrderOf(sheet, *sb, pseudonor);
+        const int oa = branchOrderOf(sheet, *sa, pseudonor);
+        const int ob = branchOrderOf(sheet, *sb, pseudonor);
         if (oa != ob) return oa < ob;
         if (sa->name != sb->name) return sa->name < sb->name;
         return a < b;
     });
     return shown;
-}
-
-std::string skillsSection(const repository::Catalog& cat,
-                          const model::CharacterSheet& sheet,
-                          const game::SkillFamilies& families) {
-    const std::vector<int> shown = collapsedSkills(cat, sheet, families);
-    if (shown.empty()) return "📚 Навыки: —";
-
-    const model::World* pseudonor = pseudonorWorld(cat);
-    // «Семейство» в шапке — только ступенчатые линии; одиночные навыки
-    // считаются навыками, а не строками, чтобы шапка не путала.
-    int familyLines = 0;
-    for (const int id : shown)
-        if (families.sizeOf(id) > 1) ++familyLines;
-
-    std::ostringstream out;
-    out << "📚 Навыки — ";
-    // «0 семейств» у персонажа из одних одиночных навыков не пишем.
-    if (familyLines > 0)
-        out << count(familyLines, "семейство", "семейства", "семейств")
-            << " · ";
-    out << count(static_cast<int>(sheet.skillIds.size()), "навык", "навыка",
-                 "навыков");
-    if (familyLines > 0) out << " (показана высшая ступень)";
-
-    // Группы идут подряд (список уже отсортирован по группе): заголовок
-    // печатается при смене группы.
-    int current = -1;
-    for (const int id : shown) {
-        const model::Skill* skill =
-            repository::byId(cat.skills, cat.skillIdx, id);
-        if (!skill) continue;
-        const int order = groupOrderOf(sheet, *skill, pseudonor);
-        if (order != current) {
-            current = order;
-            out << "\n" << groupTitleOf(cat, *skill, pseudonor);
-        }
-        out << (families.sizeOf(id) > 1 ? "\n  " : "\n  · ") << skill->name;
-    }
-    return out.str();
 }
 
 std::string skillLadder(const model::CharacterSheet& sheet,
@@ -248,6 +510,151 @@ std::string skillCard(const repository::Catalog& cat,
     return out.str();
 }
 
+std::string spellsScreen(const repository::Catalog& cat,
+                         const model::CharacterSheet& sheet) {
+    if (sheet.spellIds.empty())
+        return "✨ Заклинаний нет.\nОбучение: /train <название>.";
+
+    // Группировка по миру заклинания; внутри — по кругу и имени.
+    std::map<int, std::vector<const model::Spell*>> byWorld;
+    for (const int id : sheet.spellIds)
+        if (const model::Spell* spell =
+                repository::byId(cat.spells, cat.spellIdx, id))
+            byWorld[spell->worldId].push_back(spell);
+    for (auto& [worldId, spells] : byWorld)
+        std::sort(spells.begin(), spells.end(),
+                  [](const model::Spell* a, const model::Spell* b) {
+                      if (a->level != b->level) return a->level < b->level;
+                      return a->name < b->name;
+                  });
+
+    std::ostringstream out;
+    out << "✨ Заклинания («" << sheet.character.name << "»): "
+        << count(static_cast<int>(sheet.spellIds.size()), "заклинание",
+                 "заклинания", "заклинаний")
+        << "\n";
+    for (const auto& [worldId, spells] : byWorld) {
+        out << worldName(cat, worldId) << "\n";
+        for (const model::Spell* spell : spells) {
+            const model::SpellType* type = repository::byId(
+                cat.spellTypes, cat.spellTypeIdx, spell->spellTypeId);
+            out << "  · " << spell->name << " — "
+                << (type ? type->name : std::string("?")) << ", "
+                << romanCategory(spell->level) << " круг";
+            if (const std::string elements =
+                    elementsLine(cat, spell->elementIds);
+                !elements.empty())
+                out << ", " << elements;
+            out << ", " << manaCostText(spell->level) << "\n";
+        }
+    }
+    out << "Стоимость — мана на использование (правила кругов).";
+    return out.str();
+}
+
+std::string armyScreen(const repository::Catalog& cat,
+                       const model::CharacterSheet& sheet) {
+    std::ostringstream out;
+    out << "🐎 Армия («" << sheet.character.name << "», "
+        << worldName(cat, sheet.character.worldId) << "): "
+        << count(static_cast<int>(sheet.horseIds.size()), "лошадь", "лошади",
+                 "лошадей")
+        << "\n";
+    if (sheet.horseIds.empty()) {
+        out << "Лошадей нет.";
+        return out.str();
+    }
+    for (const int id : sheet.horseIds) {
+        const model::Horse* horse =
+            repository::byId(cat.horses, cat.horseIdx, id);
+        if (!horse) continue;
+        out << "· " << horse->name << " ["
+            << rarityName(cat, horse->rarityId) << "]";
+        if (!horse->description.empty()) out << " — " << horse->description;
+        out << "\n";
+    }
+    return out.str();
+}
+
+std::string elsewhereScreen(const repository::Catalog& cat,
+                            const model::CharacterSheet& sheet, int worldId) {
+    const model::Character& ch = sheet.character;
+    std::ostringstream out;
+    out << "🌍 «" << ch.name << "» — " << worldLabel(cat, worldId)
+        << " (оставлено за порталом)\n";
+    // Деньги этого мира: в Атаноре — рр, в остальных — сс + Легендариум.
+    out << "💰 ";
+    if (isAthanor(cat, worldId)) {
+        out << ch.moneyPp << " рр\n";
+    } else {
+        out << ch.moneyCc << " сс";
+        if (ch.legendariumAmount != 0)
+            out << " · " << ch.legendariumAmount << " L";
+        out << "\n";
+    }
+
+    const model::ElsewhereWorld* entry = sheet.elsewhereFor(worldId);
+    if (!entry)
+        return out.str() + "Здесь у персонажа ничего нет.";
+
+    // Вещи: надетые — по слотам, прочие — списком.
+    out << "🎒 Экипировка\n";
+    if (entry->equipment.empty()) {
+        out << "  ничего не надето\n";
+    } else {
+        for (const auto& [slotId, instanceId] : entry->equipment) {
+            std::string name = "?";
+            for (const model::ItemInstance& item : entry->items)
+                if (item.id == instanceId) name = itemName(cat, item.templateId);
+            out << "  " << slotName(cat, slotId) << ": " << name << "\n";
+        }
+    }
+
+    // Прочие вещи, свёрнутые по шаблону.
+    std::map<int, int> loose;  // template_id -> количество
+    int looseCount = 0;
+    for (const model::ItemInstance& item : entry->items) {
+        bool worn = false;
+        for (const auto& [slotId, instanceId] : entry->equipment)
+            if (instanceId == item.id) worn = true;
+        if (!worn) {
+            ++loose[item.templateId];
+            ++looseCount;
+        }
+    }
+    out << "📦 Вещи (" << looseCount << "):";
+    if (loose.empty()) {
+        out << " —\n";
+    } else {
+        out << "\n";
+        for (const auto& [templateId, amount] : loose) {
+            out << "  · " << itemName(cat, templateId);
+            if (amount > 1) out << " ×" << amount;
+            out << "\n";
+        }
+    }
+
+    out << "💎 Артефакты (" << entry->artifactIds.size() << "):";
+    if (entry->artifactIds.empty()) {
+        out << " —\n";
+    } else {
+        out << "\n";
+        for (const int id : entry->artifactIds) {
+            const model::Artifact* artifact =
+                repository::byId(cat.artifacts, cat.artifactIdx, id);
+            out << "  · " << (artifact ? artifact->name : std::string("?"));
+            for (const auto& [slotId, wornId] : entry->artifactSlots)
+                if (wornId == id)
+                    out << " (" << artifactSlotName(cat, slotId) << ")";
+            out << "\n";
+        }
+    }
+
+    out << "🐎 Армия (" << entry->horseIds.size() << "): "
+        << namesOf(cat.horses, cat.horseIdx, entry->horseIds) << "\n";
+    return out.str();
+}
+
 std::string sheetCard(const repository::Catalog& cat,
                       const model::CharacterSheet& sheet) {
     const game::SkillFamilies families(cat);
@@ -265,11 +672,9 @@ std::string sheetCard(const repository::Catalog& cat,
         << game::ClassRules::perfectionLevel(sheet, cat) << " · Мана "
         << ch.mana << "/" << sheet.maxMana() << " "
         << manaBar(ch.mana, sheet.maxMana()) << "\n";
-    // Три валюты (рр, сс, L) независимы — показываем все.
-    out << "💰 " << ch.moneyPp << " рр · " << ch.moneyCc << " сс · "
-        << ch.legendariumAmount << " L\n";
+    out << moneyBlock(cat, sheet) << "\n";
     if (!sheet.branchPoints.empty()) {
-        out << "Очки прокачки:";
+        out << "🎯 Очки:";
         for (const auto& [classId, spent] : sheet.branchPoints)
             out << " " << className(cat, classId) << " " << spent << "/"
                 << game::ClassRules::pointPool(classId);
@@ -277,38 +682,20 @@ std::string sheetCard(const repository::Catalog& cat,
     }
     if (sheet.pendingCircleChoice)
         out << "Нужно выбрать начальный круг магии (шаг создания).\n";
+
+    out << kRule << "\n";
     out << equipmentBlock(cat, sheet) << "\n";
+    out << itemsBlock(cat, sheet) << "\n";
+    out << kRule << "\n";
     out << skillsSection(cat, sheet, families) << "\n";
-    out << "✨ Заклинания (" << sheet.spellIds.size()
-        << "): " << namesOf(cat.spells, cat.spellIdx, sheet.spellIds) << "\n";
-    // Артефакты: владеемые, у надетых указан слот. Формат — как у
-    // экипировки: «предмет (слот)» через «·», чтобы не тянуть лист.
-    out << "💎 Артефакты (" << sheet.artifactIds.size() << "):";
-    if (sheet.artifactIds.empty()) {
-        out << " —\n";
-    } else {
-        out << " ";
-        for (std::size_t i = 0; i < sheet.artifactIds.size(); ++i) {
-            const int id = sheet.artifactIds[i];
-            const model::Artifact* artifact =
-                repository::byId(cat.artifacts, cat.artifactIdx, id);
-            if (i) out << " · ";
-            out << (artifact ? artifact->name : std::string("?"));
-            bool equipped = false;
-            for (const auto& [slotId, artifactId] : sheet.artifactSlots) {
-                if (artifactId != id) continue;
-                const model::ArtifactSlot* slot = repository::byId(
-                    cat.artifactSlots, cat.artifactSlotIdx, slotId);
-                out << " (" << (slot ? slot->name : std::string("?")) << ")";
-                equipped = true;
-                break;
-            }
-            if (!equipped) out << " (не надет)";
-        }
-        out << "\n";
+    out << kRule << "\n";
+    out << spellsBlock(cat, sheet) << "\n";
+    out << artifactsBlock(cat, sheet) << "\n";
+    out << armyBlock(cat, sheet) << "\n";
+    if (const std::string elsewhere = elsewhereBlock(cat, sheet);
+        !elsewhere.empty()) {
+        out << kRule << "\n" << elsewhere;
     }
-    out << "🐎 Лошади (" << sheet.horseIds.size()
-        << "): " << namesOf(cat.horses, cat.horseIdx, sheet.horseIds);
     return out.str();
 }
 
