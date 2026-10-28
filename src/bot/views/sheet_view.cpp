@@ -403,10 +403,9 @@ std::string skillsSection(const repository::Catalog& cat,
         if (families.sizeOf(id) > 1) ++familyLines;
 
     std::ostringstream out;
-    out << "📚 Навыки ("
-        << count(static_cast<int>(sheet.skillIds.size()), "навык", "навыка",
-                 "навыков")
-        << ")";
+    // В скобках — сколько всего изучено (до схлопывания), ниже по строке
+    // на семейство: так видно и полноту, и компактность.
+    out << "📚 Навыки (" << sheet.skillIds.size() << ")";
     // «ступени схлопнуты» — только если схлопывать действительно есть что.
     if (familyLines > 0) out << " · ступени схлопнуты";
 
