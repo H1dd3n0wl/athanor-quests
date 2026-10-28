@@ -48,8 +48,9 @@
 | `TrainingService.hpp/.cpp` | Обучение навыкам и заклинаниям: предпосылки, очки ветки, цена (рр/сс/L) |
 | `EquipmentService.hpp/.cpp` | Надевание/снятие/замена предметов, обязательные навыки Псевдонорской экипировки (Древнее мастерство, Владение оружием, Абсолютное плутовское оружие, Физическая сила) |
 | `ArtifactService.hpp/.cpp` | Выдача и надевание артефактов в слоты с правилами не-дубликата и занятости слота |
+| `TravelService.hpp/.cpp` | Портал между измерениями: с 15 уровня, со сбросом фракции; имущество (вещи, экипировка, артефакты, лошади) остаётся в прежнем мире |
 | `SkillFamilies.hpp/.cpp` | Семейства навыков-ступеней: лестницы «Основы → Развитый → Искусный → Абсолютный», круги магии, «Познание X N», «Древнее мастерство N»; схлопывание листа до высшей ступени |
-| `CMakeLists.txt` | Цель `game` (явный список 7 `.cpp`) |
+| `CMakeLists.txt` | Цель `game` (явный список 8 `.cpp`) |
 
 ## Ключевой API
 
@@ -58,6 +59,7 @@
 CharacterService(repository::CharacterDao&, const repository::Catalog&);
 model::CharacterSheet createCharacter(const model::Character&);   // стартовый пакет + 1 очко, уровень 1
 std::optional<CharacterSheet> loadSheet(int characterId) const;
+void reload(CharacterSheet&);                                    // перечитать имущество (после перехода)
 std::vector<model::Character> charactersOf(int playerId) const;
 std::optional<CharacterSheet> selectActive(int playerId, int characterId);
 std::optional<CharacterSheet> activeSheet(int64_t telegramId) const;
@@ -153,6 +155,36 @@ ArtifactStatus unequip(CharacterSheet&, int artifactId);
 //                 AlreadyEquipped, SlotTaken, NotEquipped
 ```
 
+### `game::TravelService`
+```cpp
+static constexpr int kPortalLevel = 15;                    // порог из энциклопедии
+Status check(const CharacterSheet&, int worldId) const;
+std::vector<Destination> destinations(const CharacterSheet&) const;  // все миры, кроме текущего
+LeftBehind leftBehind(const CharacterSheet&) const;        // items/artifacts/horses
+Status travel(CharacterSheet&, int worldId);               // смена мира + reload листа
+// Status: Ok, LevelTooLow, SameWorld, UnknownWorld
+```
+
+Портал переносит **только персонажа**: `character.world_id` меняется,
+фракция сбрасывается (она относится к прежнему миру), а имущество остаётся
+там, где лежало. Привязка к миру — в `V6__world_portals.sql`:
+`item_instance.world_id`, `character_equipment.world_id` (PK
+`(character_id, world_id, equipment_slot_id)`), `character_artifact.world_id`
+(+ частичный уникальный индекс слота в пределах мира),
+`character_horse.world_id`. Поэтому в каждом мире у персонажа свой комплект
+экипировки и свои артефакты: вернувшись, он находит прежний.
+
+Знания и сила миром не ограничены — навыки, заклинания, мана и очки
+прокачки (`character_skill`/`character_spell`/`character_branch_points`)
+идут с персонажем. Деньги раздельные ещё с V3 (рр/сс/Легендариум).
+
+`CharacterService::fillSheet` раскладывает прочитанное по мирам: текущий мир
+попадает в `CharacterSheet::items/equipment/artifactIds/artifactSlots/
+horseIds`, а остальное — в `CharacterSheet::elsewhere` (по записи
+`ElsewhereWorld` на мир, `worldId = 0` — «вне мира»: склад/предмет без
+владельца). `reload` повторяет сборку, сохраняя самого `Character`; его же
+зовёт `TravelService::travel`, чтобы лист сразу отражал новый мир.
+
 ### `game::SkillFamilies`
 ```cpp
 SkillFamilies(const repository::Catalog&);                 // индекс строится один раз
@@ -226,13 +258,14 @@ seed-данных — две записи «Кузнечная магия» (id 
 
 Включают `game/*.hpp`: `src/demo_main.cpp`, `src/bot/BotApp.hpp` и все
 фичевые модули бота (`character`, `training`, `inventory`, `artifacts`,
-`assets`, `wiki`). `src/main.cpp`, `repository` и `model` не включают.
+`portals`, `assets`, `wiki`). `src/main.cpp`, `repository` и `model` не
+включают.
 
 Экземпляры сервисов создаются с DI «DAO + Catalog»:
 
 - в `BotApp` — члены `characters_`, `training_`, `equipment_`, `artifacts_`,
-  раздаются регистраторам обработчиков;
-- в `demo_main.cpp` — локальные объекты для демо-сцен.
+  `travel_`, раздаются регистраторам обработчиков;
+- в `demo_main.cpp` — локальные объекты для демо-сцен (этап 5 — портал).
 
 После каждой мутации бот перерисовывает экран из обновлённого листа.
 

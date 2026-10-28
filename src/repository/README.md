@@ -103,9 +103,11 @@ tx в перегрузки `createCharacter`/`updateCharacter`/`addBranchPoints`
   `setCharacterLocation`, `updateCharacter` (уровень/опыт/деньги/Легендариум/мана),
   `removeCharacter`;
 - **Лист персонажа**: `loadSheetParts(characterId)` — все составляющие листа
-  одним заходом (3 запроса вместо восьми: предметы владельца; пары
-  «слот→предмет», «слот→артефакт», «ветка→очки»; идентификаторы навыков,
-  заклинаний, артефактов и лошадей) — структура `SheetParts`;
+  одним заходом (4 запроса: предметы всех миров; надетые предметы и
+  артефакты с миром; все артефакты, лошади и очки веток; навыки и
+  заклинания) — структура `SheetParts` (`OwnedRow`/`SlotRow` несут
+  `worldId`); раскладка «текущий мир / другой мир» — в
+  `CharacterService::fillSheet`;
 - **Очки прокачки**: `addBranchPoints` (upsert `spent += delta`);
 - **Предметы**: `addItemInstance`, `removeItemInstance`;
 - **Навыки/заклинания**: `hasSkill`/`learnSkill`/`forgetSkill`, аналогично
@@ -149,7 +151,7 @@ DAO **не накладывает бизнес-ограничений**: кор�
 ## Как это выполняется в рантайме
 
 Порядок в `demo`: `configFromEnv()` → `connect_or_throw` → `apply_migration`
-(V1 на пустой базе, затем V2–V5) → `load_prepared_data` → `loadCatalog` →
+(V1 на пустой базе, затем V2–V6) → `load_prepared_data` → `loadCatalog` →
 `CharacterDao` → демо-сцены. В `bot`: те же шаги, кроме `load_prepared_data`.
 
 `database/validate.sh` гоняет `demo` на временной чистой базе и сверяет

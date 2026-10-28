@@ -5,6 +5,7 @@
 #include "ClassRules.hpp"
 #include "EquipmentService.hpp"
 #include "TrainingService.hpp"
+#include "TravelService.hpp"
 #include "dao/Catalog.hpp"
 #include "dao/CharacterDao.hpp"
 #include "init_db.hpp"
@@ -14,9 +15,9 @@
 #include <string>
 
 // Демо-сцена (цель demo): миграции → COPY prepared-данных → кэш справочника →
-// игровые сервисы. Сцена состоит из четырёх разделов («Этап 1» … «Этап 4»);
-// комментарии с этими номерами метят разделы сцены, а заголовок «=== Этап 4 …»
-// печатается в выводе (только у раздела 4).
+// игровые сервисы. Сцена состоит из пяти разделов («Этап 1» … «Этап 5»);
+// комментарии с этими номерами метят разделы сцены, а заголовки «=== Этап 4 …»
+// и «=== Этап 5 …» печатаются в выводе (у разделов 4 и 5).
 int main() {
     try {
         // Конфигурация: conn-строка и каталог миграций — из env
@@ -33,7 +34,7 @@ int main() {
 
         // Этап 1: схема (справочники + игровое состояние) → данные.
         // V1 не идемпотентна (CREATE TABLE без IF NOT EXISTS), поэтому
-        // применяем её только на пустой базе; V2–V5 повторяемы.
+        // применяем её только на пустой базе; V2–V6 повторяемы.
         // Применение вынесено за пределы nontransaction: pqxx не разрешает
         // открывать work, пока живёт другой объект транзакции.
         bool schema_present = false;
@@ -50,6 +51,7 @@ int main() {
         apply_migration(conn, cfg.migrationsDir + "/V3__character_ext.sql");
         apply_migration(conn, cfg.migrationsDir + "/V4__skill_training.sql");
         apply_migration(conn, cfg.migrationsDir + "/V5__item_equipment.sql");
+        apply_migration(conn, cfg.migrationsDir + "/V6__world_portals.sql");
         load_prepared_data(conn, ATHANOR_CONFIG_PATH);
 
         // Этап 2: справочники полностью кэшируются в память.
@@ -459,6 +461,104 @@ int main() {
                           << "\n";
                 break;
             }
+        }
+
+        // Этап 5: портал между измерениями. С 15 уровня персонаж ходит между
+        // мирами, но имущество остаётся там, где лежало (V6__world_portals).
+        std::cout << "=== Этап 5: портал между измерениями ===\n";
+        if (pseudonorId == athanorId) {
+            std::cout << "Псевдонора нет в справочнике — сцена портала "
+                         "пропущена.\n";
+        } else {
+            game::TravelService travel(dao, cat, characters);
+            const auto portalStatus = [](game::TravelService::Status status) {
+                switch (status) {
+                    case game::TravelService::Status::Ok: return "Ok";
+                    case game::TravelService::Status::LevelTooLow:
+                        return "LevelTooLow";
+                    case game::TravelService::Status::SameWorld:
+                        return "SameWorld";
+                    case game::TravelService::Status::UnknownWorld:
+                        return "UnknownWorld";
+                }
+                return "?";
+            };
+            const auto leftText =
+                [](const game::TravelService::LeftBehind& left) {
+                    return std::to_string(left.items) + " вещей, " +
+                           std::to_string(left.artifacts) + " артефактов, " +
+                           std::to_string(left.horses) + " лошадей";
+                };
+
+            // 1. Ниже 15 уровня портал закрыт.
+            std::cout << "Портал на уровне " << warriorSheet.character.level
+                      << ": "
+                      << portalStatus(travel.check(warriorSheet, pseudonorId))
+                      << "\n";
+
+            // 2. Гейммастер начисляет очки ветки до 15 уровня: уровень —
+            // сумма потраченных очков (ClassRules::refreshLevel), поэтому
+            // пишем очки в character_branch_points и пересчитываем кэш.
+            if (warriorSheet.character.level <
+                game::TravelService::kPortalLevel) {
+                dao.addBranchPoints(warriorSheet.character.id, 1,
+                                    game::TravelService::kPortalLevel -
+                                        warriorSheet.character.level);
+                characters.reload(warriorSheet);
+                game::refreshLevel(warriorSheet);
+                dao.updateCharacter(warriorSheet.character);
+            }
+            std::cout << "Очки ветки начислены: уровень "
+                      << warriorSheet.character.level << ", портал: "
+                      << portalStatus(travel.check(warriorSheet, pseudonorId))
+                      << ", миров на выбор: "
+                      << travel.destinations(warriorSheet).size() << "\n";
+
+            // 3. Что останется в Атаноре при переходе.
+            const game::TravelService::LeftBehind athanorLeft =
+                travel.leftBehind(warriorSheet);
+            std::cout << "В Атаноре останется: " << leftText(athanorLeft)
+                      << "\n";
+
+            // 4. Переход: меняется мир персонажа, лист перечитывается — в
+            // нём только имущество нового мира.
+            std::cout << "Переход: "
+                      << portalStatus(
+                             travel.travel(warriorSheet, pseudonorId))
+                      << ", мир " << warriorSheet.character.worldId
+                      << ", вещей " << warriorSheet.items.size()
+                      << ", артефактов " << warriorSheet.artifactIds.size()
+                      << ", лошадей " << warriorSheet.horseIds.size()
+                      << ", миров с оставленным имуществом "
+                      << warriorSheet.elsewhere.size() << "\n";
+            if (const model::ElsewhereWorld* left =
+                    warriorSheet.elsewhereFor(athanorId))
+                std::cout << "  за порталом в Атаноре: вещей "
+                          << left->items.size() << ", артефактов "
+                          << left->artifactIds.size() << "\n";
+
+            // 5. Новая вещь выдаётся в текущий мир (Псевдонор).
+            const int anyTemplateId =
+                cat.items.empty() ? 0 : cat.items.front().id;
+            if (anyTemplateId != 0) {
+                const int given =
+                    characters.giveItem(warriorSheet, anyTemplateId);
+                std::cout << "Выдача в Псевдоноре: экземпляр " << given
+                          << ", вещей " << warriorSheet.items.size() << "\n";
+            }
+
+            // 6. Возврат: прежнее имущество на месте, выданное осталось в
+            // Псевдоноре.
+            std::cout << "Возврат в Атанор: "
+                      << portalStatus(travel.travel(warriorSheet, athanorId))
+                      << ", вещей " << warriorSheet.items.size() << " (было "
+                      << athanorLeft.items << "), артефактов "
+                      << warriorSheet.artifactIds.size() << " (было "
+                      << athanorLeft.artifacts << "), в Псевдоноре "
+                      << (warriorSheet.elsewhereFor(pseudonorId)
+                              ? "осталось имущество"
+                              : "ничего не осталось")
+                      << "\n";
         }
 
         // Очистка за собой через сервис (с проверкой владельца) — тот же

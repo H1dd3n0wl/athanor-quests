@@ -6,7 +6,7 @@
 
 ```
 database/
-  migrations/     V1__initial_schema.sql … V5__item_equipment.sql
+  migrations/     V1__initial_schema.sql … V6__world_portals.sql
   seed_data/      16 исходных CSV — редактируемый источник истины
   prepared_data/  29 нормализованных CSV — выход парсеров (в репозитории)
   validate.sh     валидация на временной чистой базе
@@ -57,6 +57,7 @@ database/
 | `V3__character_ext.sql` | `money → money_pp`, поля `class_id`, `money_cc`, `legendarium_amount`, `mana`, таблица `character_branch_points` | Да |
 | `V4__skill_training.sql` | `skill.category`/`skill.step`, `cost → legendarium_cost`, таблица `training_price` | Да |
 | `V5__item_equipment.sql` | `item_template.equipment_type_id → equipment_type` (NULL = предмет не экипировка) | Да |
+| `V6__world_portals.sql` | Привязка имущества к миру: `world_id` у `item_instance`, `character_equipment` (PK `(character_id, world_id, equipment_slot_id)`), `character_artifact` (+ частичный уникальный индекс слота в пределах мира), `character_horse`; backfill и индексы | Да |
 
 Особенности:
 
@@ -70,6 +71,10 @@ database/
 - Максимальная мана в БД не хранится — считается в
   `model::CharacterSheet::maxMana()`; уровень персонажа — кэш суммы
   очков веток (`character_branch_points`).
+- Имущество привязано к миру (`world_id`): портал меняет только
+  `character.world_id`, а вещи, экипировка, артефакты и лошади остаются
+  в прежнем мире. Навыки, заклинания, мана и очки веток миром не
+  ограничены; деньги раздельные (`money_pp`/`money_cc`/`legendarium_amount`).
 
 ## validate.sh — проверка на чистой базе
 
@@ -91,7 +96,7 @@ database/
 2. `trap cleanup EXIT` — временная база удаляется **всегда**, включая
    падение.
 3. Создаёт базу, запускает `demo` **из CWD `build/src`** (обязательно для
-   относительных путей `tables_config.json`): миграции V1–V5 →
+   относительных путей `tables_config.json`): миграции V1–V6 →
    `DELETE`+`COPY` prepared-данных → `loadCatalog` → демо-сцены на
    временных персонажах.
 4. Пост-проверки:

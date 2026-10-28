@@ -25,7 +25,7 @@
 |---|---|---|---|
 | `model/` | `model` (STATIC) | Доменные типы: `templates/` — справочные сущности мира, `instances/` — игровое состояние (`CharacterSheet`) | [model/README.md](model/README.md) |
 | `repository/` | `repo` (STATIC) | Доступ к данным: миграции и `COPY`, кэш справочников `Catalog`, CRUD `CharacterDao`, офлайн-парсеры CSV | [repository/README.md](repository/README.md) |
-| `game/` | `game` (STATIC) | Игровая логика и правила энциклопедии: сервисы обучения, экипировки, артефактов, поиск по справочникам | [game/README.md](game/README.md) |
+| `game/` | `game` (STATIC) | Игровая логика и правила энциклопедии: сервисы обучения, экипировки, артефактов, порталов, поиск по справочникам | [game/README.md](game/README.md) |
 | `app/` | `app` (STATIC) | Конфигурация процесса из переменных окружения (`app::Config`) | [app/README.md](app/README.md) |
 | `bot/` | `botlib` (STATIC) | Telegram-интерфейс: `BotApp`, шина команд, сессии, фичевые модули, views | [bot/README.md](bot/README.md) |
 | `main.cpp` | `bot` (exe) | Точка входа бота: конфиг → `BotApp` → long polling | — |
@@ -37,7 +37,7 @@
 
 **`bot` (`main.cpp`)** — читает `ATHANOR_PG_DSN`, `ATHANOR_MIGRATIONS_DIR`,
 `ATHANOR_BOT_TOKEN` (без последнего отказывается стартовать), создаёт
-`bot::BotApp` (в конструкторе: соединение, миграции V1–V5, загрузка
+`bot::BotApp` (в конструкторе: соединение, миграции V1–V6, загрузка
 `Catalog`, регистрация обработчиков) и запускает `run()` — долгое
 ожидание Telegram. С `prepared_data` не работает, база должна быть уже
 наполнена.
