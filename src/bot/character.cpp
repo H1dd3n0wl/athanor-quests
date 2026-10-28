@@ -184,6 +184,108 @@ void createFromDraft(TgBot::Bot& tg, SessionStore& sessions,
                           views::sheetCard(cat, sheet));
 }
 
+// Лист персонажа с кнопкой «Все навыки» — единая точка отрисовки для
+// /character и возврата из вложенных экранов (sh:sheet).
+void sendSheet(TgBot::Bot& tg, game::CharacterService& chars,
+               const repository::Catalog& cat, std::int64_t chatId) {
+    const auto sheet = chars.activeSheet(chatId);
+    if (!sheet) {
+        CommandBus::reply(
+            tg, chatId,
+            "Активный персонаж не выбран. Список: /characters, создание: "
+            "/newchar.");
+        return;
+    }
+    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+    keyboard->inlineKeyboard.push_back(
+        {cbButton("sk:list:0", "📚 Все навыки")});
+    tg.getApi().sendMessage(chatId, views::sheetCard(cat, *sheet), nullptr,
+                            nullptr, keyboard);
+}
+
+// Экран «Все навыки»: свёрнутый по ступеням список листа, постранично. Из
+// него открывается карточка навыка (лестница ступеней и требования) — сам лист
+// остаётся компактным и показывает только высшую ступень каждого семейства.
+constexpr std::size_t kSkillsPerPage = 8;
+
+void sendSkillList(TgBot::Bot& tg, game::CharacterService& chars,
+                   const repository::Catalog& cat, std::int64_t chatId,
+                   std::size_t page) {
+    const auto sheet = chars.activeSheet(chatId);
+    if (!sheet) {
+        CommandBus::reply(tg, chatId,
+                          "Активный персонаж не выбран. Список: /characters.");
+        return;
+    }
+
+    const game::SkillFamilies families(cat);
+    const std::vector<int> ids = views::collapsedSkills(cat, *sheet, families);
+
+    std::vector<std::string> lines;
+    lines.reserve(ids.size());
+    for (const int id : ids) {
+        const model::Skill* skill =
+            repository::byId(cat.skills, cat.skillIdx, id);
+        lines.push_back(skill ? "· " + skill->name : std::string("· ?"));
+    }
+
+    const std::size_t pages =
+        ids.empty() ? 1 : (ids.size() + kSkillsPerPage - 1) / kSkillsPerPage;
+    const std::size_t current = std::min(page, pages - 1);
+
+    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+    // Кнопка на каждый навык страницы — открывает карточку с лестницей.
+    for (std::size_t i = current * kSkillsPerPage;
+         i < ids.size() && i < (current + 1) * kSkillsPerPage; ++i) {
+        const model::Skill* skill =
+            repository::byId(cat.skills, cat.skillIdx, ids[i]);
+        keyboard->inlineKeyboard.push_back(
+            {cbButton("sk:card:" + std::to_string(ids[i]),
+                      skill ? skill->name : std::string("?"))});
+    }
+    if (pages > 1) {
+        std::vector<TgBot::InlineKeyboardButton::Ptr> nav;
+        if (current > 0)
+            nav.push_back(cbButton("sk:list:" + std::to_string(current - 1),
+                                   "← Назад"));
+        if (current + 1 < pages)
+            nav.push_back(
+                cbButton("sk:list:" + std::to_string(current + 1), "Далее →"));
+        keyboard->inlineKeyboard.push_back(nav);
+    }
+    keyboard->inlineKeyboard.push_back({cbButton("sh:sheet", "← К листу")});
+
+    tg.getApi().sendMessage(
+        chatId,
+        views::listPage("📚 Все навыки (ступени схлопнуты)", lines, current,
+                        kSkillsPerPage),
+        nullptr, nullptr, keyboard);
+}
+
+// Карточка навыка: статус, лестница ступеней, требования; кнопки — обучение
+// (общая проверка /train) и возврат к списку/листу.
+void sendSkillCard(TgBot::Bot& tg, game::CharacterService& chars,
+                   const repository::Catalog& cat, std::int64_t chatId,
+                   int skillId) {
+    const auto sheet = chars.activeSheet(chatId);
+    if (!sheet) {
+        CommandBus::reply(tg, chatId,
+                          "Активный персонаж не выбран. Список: /characters.");
+        return;
+    }
+    const game::SkillFamilies families(cat);
+    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+    // Обучение открывает общий экран проверки (tr:pick:s:<id>) — цена и
+    // предпосылки считаются там же, без дублирования правил.
+    keyboard->inlineKeyboard.push_back(
+        {cbButton("tr:pick:s:" + std::to_string(skillId), "🎓 Обучение"),
+         cbButton("sk:list:0", "← Все навыки"),
+         cbButton("sh:sheet", "← К листу")});
+    tg.getApi().sendMessage(chatId,
+                            views::skillCard(cat, *sheet, families, skillId),
+                            nullptr, nullptr, keyboard);
+}
+
 }  // namespace
 
 void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
@@ -203,21 +305,38 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
                           "Введите имя нового персонажа:");
     });
 
-    // Лист активного персонажа (/character).
+    // Лист активного персонажа (/character). Один структурированный экран:
+    // ступени навыков схлопнуты, подробности — на отдельных экранах
+    // (список навыков и карточка навыка).
     bus.command("character",
                 [&tg, &chars, &cat](TgBot::Message::Ptr message) {
-                    const std::int64_t chatId = message->chat->id;
-                    const auto sheet = chars.activeSheet(chatId);
-                    if (!sheet) {
-                        CommandBus::reply(
-                            tg, chatId,
-                            "Активный персонаж не выбран. Список: "
-                            "/characters, создание: /newchar.");
-                        return;
-                    }
-                    CommandBus::reply(tg, chatId,
-                                      views::sheetCard(cat, *sheet));
+                    sendSheet(tg, chars, cat, message->chat->id);
                 });
+
+    // Возврат к листу из вложенных экранов (список навыков, карточка навыка).
+    bus.callback("sh:sheet",
+                 [&tg, &chars, &cat](TgBot::CallbackQuery::Ptr query) {
+                     sendSheet(tg, chars, cat,
+                               CommandBus::chatIdOf(query));
+                 });
+
+    // Экран «Все навыки» (страница свёрнутого списка) и карточка навыка.
+    bus.callback("sk:list:",
+                 [&tg, &chars, &cat](TgBot::CallbackQuery::Ptr query) {
+                     const std::string& data = query->data.value_or("");
+                     // "sk:list:" — 8 символов, дальше номер страницы (с нуля).
+                     sendSkillList(tg, chars, cat,
+                                   CommandBus::chatIdOf(query),
+                                   std::stoul(data.substr(8)));
+                 });
+
+    bus.callback("sk:card:",
+                 [&tg, &chars, &cat](TgBot::CallbackQuery::Ptr query) {
+                     const std::string& data = query->data.value_or("");
+                     // "sk:card:" — 8 символов, дальше id навыка.
+                     sendSkillCard(tg, chars, cat, CommandBus::chatIdOf(query),
+                                   std::stoi(data.substr(8)));
+                 });
 
     // Выбор активного персонажа из списка /characters.
     bus.callback("csel:", [&tg, &sessions, &chars, &dao,
@@ -294,7 +413,8 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
     });
 
     // Шаг диалога: мир → класс.
-    bus.callback("nc:world:", [&tg, &sessions, &cat](TgBot::CallbackQuery::Ptr query) {
+    bus.callback("nc:world:", [&tg, &sessions,
+                               &cat](TgBot::CallbackQuery::Ptr query) {
         const std::int64_t chatId = CommandBus::chatIdOf(query);
         const std::string& data = query->data.value_or("");
         Session& session = sessions.forUser(chatId);
@@ -323,7 +443,9 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
         auto sheet = chars.activeSheet(chatId);
         // Шаг активен: до старта выбора — pendingCircleChoice (кругов ноль),
         // в процессе — счётчик выданных кругов; иначе кнопка устарела.
-        if (!sheet || session.newCharCircles >= game::ClassRules::kInitialCircles ||
+        const bool exhausted =
+            session.newCharCircles >= game::ClassRules::kInitialCircles;
+        if (!sheet || exhausted ||
             (session.newCharCircles == 0 && !sheet->pendingCircleChoice)) {
             CommandBus::reply(
                 tg, chatId,

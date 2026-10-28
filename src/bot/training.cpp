@@ -30,7 +30,8 @@ std::string priceLine(const game::TrainingCheck& check) {
     const bool cc = check.cost && *check.cost > 0;
     const bool l = check.legendariumCost && *check.legendariumCost > 0;
     std::string out;
-    if (cc) out += std::to_string(*check.cost) + " " + currencyName(check.currency);
+    if (cc)
+        out += std::to_string(*check.cost) + " " + currencyName(check.currency);
     if (l) out += std::string(out.empty() ? "" : " + ") +
                    std::to_string(*check.legendariumCost) + " L";
     return out.empty() ? "бесплатно" : out;
@@ -127,6 +128,14 @@ void sendCheck(TgBot::Bot& tg, SessionStore& sessions,
             break;
         case game::TrainingStatus::AlreadyKnown:
             text << "Уже изучено.\n";
+            break;
+        case game::TrainingStatus::Superseded:
+            // Высшая ступень семейства подразумевает низшую: покупка
+            // низшей ничего не добавит.
+            text << "Ступень перекрыта: у персонажа уже есть «"
+                 << skillName(cat, check.higherSkillId)
+                 << "» — она подразумевает эту ступень, покупать её "
+                    "незачем.\n";
             break;
         case game::TrainingStatus::MissingPrerequisite:
             text << "Не выучены предпосылки:";
