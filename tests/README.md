@@ -8,12 +8,13 @@ GoogleTest (v1.5.12, через `FetchContent` в `CMakeLists.txt`; систем
 
 Тесты правил слоя `src/game/`: `ClassRules`, `CatalogQuery`, `TrainingService`
 (`checkSkill`/`checkSpell`), `EquipmentService` (`checkEquip`,
-`ancientMasteryLevel`) и `SkillFamilies` (лестницы ступеней, схлопывание
-листа, семейство-осведомлённые проверки). Справочники и лист персонажа
-собираются в памяти (фикстуры `makeCatalog`/`makeSheet`, для ступеней —
-`makeLadderCatalog`), PostgreSQL не нужен: `CharacterDao`
-создаётся в тестовом режиме (конструктор без аргументов) и никогда не вызывается —
-проверяемые пути работают только по листу и `Catalog`.
+`ancientMasteryLevel`), `TravelService` (порог 15 уровня, список миров,
+«что останется» при переходе) и `SkillFamilies` (лестницы ступеней,
+схлопывание листа, семейство-осведомлённые проверки). Справочники и лист
+персонажа собираются в памяти (фикстуры `makeCatalog`/`makeSheet`, для
+ступеней — `makeLadderCatalog`), PostgreSQL не нужен: `CharacterDao`
+создаётся в тестовом режиме (конструктор без аргументов) и никогда не
+вызывается — проверяемые пути работают только по листу и `Catalog`.
 
 Тесты ступеней (`SkillFamiliesTest`) проверяют три вида лестниц: по `step`
 («Основы кузнечного дела» → «Развитое кузнечное дело»), по номеру в конце

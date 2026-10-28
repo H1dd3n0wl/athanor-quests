@@ -29,6 +29,19 @@ bool CharacterSheet::hasHorse(int horseId) const {
     return contains(horseIds, horseId);
 }
 
+const ElsewhereWorld* CharacterSheet::elsewhereFor(int worldId) const {
+    for (const auto& entry : elsewhere)
+        if (entry.worldId == worldId) return &entry;
+    return nullptr;
+}
+
+bool CharacterSheet::ownsArtifactAnywhere(int artifactId) const {
+    if (hasArtifact(artifactId)) return true;
+    for (const auto& entry : elsewhere)
+        if (contains(entry.artifactIds, artifactId)) return true;
+    return false;
+}
+
 const ItemInstance* CharacterSheet::findItem(int itemInstanceId) const {
     for (const auto& item : items)
         if (item.id == itemInstanceId) return &item;

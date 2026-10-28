@@ -11,7 +11,10 @@ ArtifactStatus ArtifactService::give(model::CharacterSheet& sheet,
     const model::Artifact* artifact =
         repository::byId(cat_.artifacts, cat_.artifactIdx, artifactId);
     if (!artifact) return ArtifactStatus::UnknownArtifact;
-    if (sheet.hasArtifact(artifactId)) return ArtifactStatus::AlreadyOwned;
+    // Артефакт принадлежит персонажу целиком, а не миру: если он остался
+    // за порталом, повторная выдача — AlreadyOwned (вернуться и забрать).
+    if (sheet.ownsArtifactAnywhere(artifactId))
+        return ArtifactStatus::AlreadyOwned;
 
     dao_.addArtifact(sheet.character.id, artifactId);
     sheet.artifactIds.push_back(artifactId);

@@ -12,16 +12,32 @@
 
 namespace repository {
 
+// Пара «где лежит»: мир и id артефакта/лошади.
+struct OwnedRow {
+    int worldId = 0;
+    int id = 0;
+};
+
+// Надетое: мир, слот и id предмета/артефакта.
+struct SlotRow {
+    int worldId = 0;
+    int slotId = 0;
+    int id = 0;
+};
+
 // Составляющие листа персонажа — читаются одним заходом (loadSheetParts).
+// Все строки приходят с миром: лист собирает «своё» для текущего мира
+// (character.world_id), остальное уходит в model::CharacterSheet::elsewhere.
 struct SheetParts {
-    std::vector<model::ItemInstance> items;
-    std::vector<std::pair<int, int>> equipment;      // слот -> экземпляр
-    std::vector<std::pair<int, int>> artifactSlots;  // слот -> артефакт
-    std::vector<std::pair<int, int>> branchPoints;   // ветка -> потрачено
+    std::vector<model::ItemInstance> items;  // все миры, worldId заполнен
+    std::vector<SlotRow> equipment;          // надетые предметы (все миры)
+    std::vector<OwnedRow> artifacts;         // все артефакты (все миры)
+    std::vector<SlotRow> artifactSlots;      // надетые артефакты (все миры)
+    std::vector<OwnedRow> horses;            // все лошади (все миры)
+    std::vector<std::pair<int, int>> branchPoints;  // ветка -> потрачено
+    // Знания и сила с персонажем: навыки и заклинания миром не ограничены.
     std::vector<int> skills;
     std::vector<int> spells;
-    std::vector<int> artifacts;  // все, включая надетые
-    std::vector<int> horses;
 };
 
 // Слой CRUD игрового состояния: игроки, персонажи, экземпляры предметов,
@@ -69,9 +85,11 @@ public:
     void removeCharacter(int id);
 
     // ---------- Лист персонажа ----------
-    // Все составляющие листа одним заходом (3 запроса вместо восьми
-    // отдельных чтений): предметы владельца, надетые вещи и артефакты,
-    // навыки, заклинания, все артефакты, лошади, очки прокачки веток.
+    // Все составляющие листа одним заходом (4 запроса вместо девяти
+    // отдельных чтений): предметы всех миров, надетые вещи и артефакты
+    // (с миром), навыки, заклинания, все артефакты, лошади, очки веток.
+    // Разделение «текущий мир / другой мир» — на стороне game
+    // (CharacterService::fillSheet).
     SheetParts loadSheetParts(int characterId) const;
 
     // ---------- Очки прокачки по веткам ----------
@@ -82,7 +100,10 @@ public:
                          int classId, int delta);
 
     // ---------- Экземпляры предметов ----------
-    int addItemInstance(int ownerId, int templateId);
+    // Новый экземпляр появляется в мире владельца; worldId задаётся явно,
+    // когда предмет кладут в другой мир (демо-сцена, склад).
+    int addItemInstance(int ownerId, int templateId,
+                        std::optional<int> worldId = std::nullopt);
     void removeItemInstance(int instanceId);
 
     // ---------- Навыки ----------
@@ -97,6 +118,8 @@ public:
     void forgetSpell(int characterId, int spellId);
 
     // ---------- Артефакты ----------
+    // Выдача кладёт артефакт в текущий мир персонажа; слоты и снятие
+    // действуют только в пределах этого мира (в другом мире — свои слоты).
     void addArtifact(int characterId, int artifactId);
     void removeArtifact(int characterId, int artifactId);
     // Ставит артефакт в слот / снимает (slot_id = NULL). Запись предполагает,
@@ -105,11 +128,13 @@ public:
     void unequipArtifact(int characterId, int artifactId);
 
     // ---------- Лошади ----------
+    // Лошади не проходят портал: выдача — в текущем мире персонажа.
     void addHorse(int characterId, int horseId);
     void removeHorse(int characterId, int horseId);
 
     // ---------- Экипировка ----------
-    // Надевает экземпляр предмета в слот (заменяя прежний).
+    // Надевает экземпляр предмета в слот своего мира (заменяя прежний
+    // предмет этого слота в том же мире). Снятие действует в текущем мире.
     void equip(int characterId, int slotId, int itemInstanceId);
     void unequip(int characterId, int slotId);
 

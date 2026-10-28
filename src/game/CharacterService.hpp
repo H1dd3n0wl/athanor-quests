@@ -30,6 +30,11 @@ public:
     // Собирает лист по id персонажа; nullopt, если персонажа нет.
     std::optional<model::CharacterSheet> loadSheet(int characterId) const;
 
+    // Перечитывает имущество и производные поля листа из БД, сохраняя
+    // самого персонажа (Character). Нужен после смены мира порталом:
+    // в листе остаётся только то, что лежит в новом мире.
+    void reload(model::CharacterSheet& sheet) const;
+
     std::vector<model::Character> charactersOf(int playerId) const;
 
     // Удаляет персонажа (только своего): связанные строки — инвентарь,

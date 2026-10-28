@@ -1,5 +1,6 @@
 // Юнит-тесты правил game/: ClassRules, CatalogQuery, TrainingService
-// (checkSkill/checkSpell) и EquipmentService (checkEquip/ancientMasteryLevel).
+// (checkSkill/checkSpell), EquipmentService (checkEquip/ancientMasteryLevel)
+// и TravelService (портал с 15 уровня).
 //
 // Без БД: справочники собираются в памяти (makeCatalog), лист персонажа —
 // makeSheet, CharacterDao создаётся в тестовом режиме (без соединения) —
@@ -14,6 +15,7 @@
 #include "EquipmentService.hpp"
 #include "SkillFamilies.hpp"
 #include "TrainingService.hpp"
+#include "TravelService.hpp"
 #include "dao/Catalog.hpp"
 #include "dao/CharacterDao.hpp"
 #include "instances/CharacterSheet.hpp"
@@ -31,6 +33,7 @@ using game::ClassRules;
 using game::Currency;
 using game::EquipStatus;
 using game::TrainingStatus;
+using game::TravelService;
 
 // --- Фикстуры -----------------------------------------------------------------
 
@@ -181,13 +184,18 @@ model::CharacterSheet makeSheet() {
     sheet.character.name = "Тестовый воин";
     sheet.character.moneyPp = 1000;
     sheet.items = {
-        {1, 301, 1, std::nullopt}, {2, 302, 1, std::nullopt},
-        {3, 303, 1, std::nullopt}, {4, 304, 1, std::nullopt},
-        {5, 305, 1, std::nullopt}, {6, 306, 1, std::nullopt},
+        {.id = 1, .templateId = 301, .ownerId = 1, .worldId = 1},
+        {.id = 2, .templateId = 302, .ownerId = 1, .worldId = 1},
+        {.id = 3, .templateId = 303, .ownerId = 1, .worldId = 1},
+        {.id = 4, .templateId = 304, .ownerId = 1, .worldId = 1},
+        {.id = 5, .templateId = 305, .ownerId = 1, .worldId = 1},
+        {.id = 6, .templateId = 306, .ownerId = 1, .worldId = 1},
         // Плутовское (8), тяжёлое оружие (9, 11), тяжёлый щит (10).
-        {7, 999, 1, std::nullopt}, {8, 307, 1, std::nullopt},
-        {9, 308, 1, std::nullopt}, {10, 309, 1, std::nullopt},
-        {11, 310, 1, std::nullopt},
+        {.id = 7, .templateId = 999, .ownerId = 1, .worldId = 1},
+        {.id = 8, .templateId = 307, .ownerId = 1, .worldId = 1},
+        {.id = 9, .templateId = 308, .ownerId = 1, .worldId = 1},
+        {.id = 10, .templateId = 309, .ownerId = 1, .worldId = 1},
+        {.id = 11, .templateId = 310, .ownerId = 1, .worldId = 1},
     };
     return sheet;
 }
@@ -415,6 +423,98 @@ TEST(CharacterServiceRuleTest, WorldWalletFollowsWorld) {
 
     athanor.character.worldId = 2;  // Псевдонор
     EXPECT_EQ(chars.worldWallet(athanor), game::CharacterService::Wallet::Cc);
+}
+
+// --- TravelService -------------------------------------------------------------
+
+// Портал открывается с 15 уровня (правило энциклопедии). Ниже — отказ,
+// причём travel() не трогает ни БД, ни лист.
+TEST(TravelServiceTest, LowLevelPortalClosed) {
+    static repository::CharacterDao testDao;  // без соединения
+    const repository::Catalog& cat = testCatalog();
+    const game::CharacterService chars(testDao, cat);
+    game::TravelService travel(testDao, cat, chars);
+
+    model::CharacterSheet sheet = makeSheet();
+    sheet.character.level = TravelService::kPortalLevel - 1;
+    EXPECT_EQ(travel.check(sheet, 2), TravelService::Status::LevelTooLow);
+    EXPECT_EQ(travel.travel(sheet, 2), TravelService::Status::LevelTooLow);
+    EXPECT_EQ(sheet.character.worldId, 1);  // мир не изменился
+}
+
+TEST(TravelServiceTest, OpenPortalAndSharedWorldUnknownWorld) {
+    static repository::CharacterDao testDao;
+    const repository::Catalog& cat = testCatalog();
+    const game::CharacterService chars(testDao, cat);
+    const game::TravelService travel(testDao, cat, chars);
+
+    model::CharacterSheet sheet = makeSheet();
+    sheet.character.level = TravelService::kPortalLevel;
+    EXPECT_EQ(travel.check(sheet, 2), TravelService::Status::Ok);
+    // Тот же мир — переходить некуда, даже с открытым порталом.
+    EXPECT_EQ(travel.check(sheet, 1), TravelService::Status::SameWorld);
+    // Неизвестный мир — ошибка данных, а не правило уровня: проверяется
+    // раньше уровня и текущего мира.
+    EXPECT_EQ(travel.check(sheet, 999), TravelService::Status::UnknownWorld);
+    sheet.character.level = 1;
+    EXPECT_EQ(travel.check(sheet, 999), TravelService::Status::UnknownWorld);
+}
+
+// Список назначений — все миры справочника, кроме текущего.
+TEST(TravelServiceTest, DestinationsExcludeCurrentWorld) {
+    static repository::CharacterDao testDao;
+    const repository::Catalog& cat = testCatalog();
+    const game::CharacterService chars(testDao, cat);
+    const game::TravelService travel(testDao, cat, chars);
+
+    model::CharacterSheet sheet = makeSheet();  // Атанор (1)
+    const auto fromAthanor = travel.destinations(sheet);
+    ASSERT_EQ(fromAthanor.size(), 1u);
+    EXPECT_EQ(fromAthanor.front().worldId, 2);
+    EXPECT_EQ(fromAthanor.front().name, "Псевдонор");
+
+    sheet.character.worldId = 2;
+    const auto fromPseudonor = travel.destinations(sheet);
+    ASSERT_EQ(fromPseudonor.size(), 1u);
+    EXPECT_EQ(fromPseudonor.front().worldId, 1);
+    EXPECT_EQ(fromPseudonor.front().name, "Атанор");
+}
+
+// «Что останется» перед переходом: вещи, артефакты и лошади текущего мира.
+TEST(TravelServiceTest, LeftBehindCountsProperty) {
+    static repository::CharacterDao testDao;
+    const repository::Catalog& cat = testCatalog();
+    const game::CharacterService chars(testDao, cat);
+    const game::TravelService travel(testDao, cat, chars);
+
+    model::CharacterSheet sheet = makeSheet();  // 11 экземпляров вещей
+    sheet.artifactIds = {1, 2};
+    sheet.horseIds = {3};
+    const TravelService::LeftBehind left = travel.leftBehind(sheet);
+    EXPECT_EQ(left.items, 11);
+    EXPECT_EQ(left.artifacts, 2);
+    EXPECT_EQ(left.horses, 1);
+    EXPECT_TRUE(left.any());
+
+    sheet.items.clear();
+    sheet.artifactIds.clear();
+    sheet.horseIds.clear();
+    EXPECT_FALSE(travel.leftBehind(sheet).any());
+}
+
+// Артефакт принадлежит персонажу целиком: оставленный за порталом он не
+// виден в текущем мире, но повторно выдать его нельзя.
+TEST(TravelServiceTest, ArtifactOwnedInAnotherWorldIsNotDuplicated) {
+    model::CharacterSheet sheet = makeSheet();
+    sheet.artifactIds.clear();
+    model::ElsewhereWorld other;
+    other.worldId = 2;
+    other.artifactIds = {7};
+    sheet.elsewhere.push_back(other);
+
+    EXPECT_FALSE(sheet.hasArtifact(7));
+    EXPECT_TRUE(sheet.ownsArtifactAnywhere(7));
+    EXPECT_FALSE(sheet.ownsArtifactAnywhere(8));
 }
 
 // --- CatalogQuery --------------------------------------------------------------

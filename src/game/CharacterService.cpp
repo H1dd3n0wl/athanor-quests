@@ -51,20 +51,82 @@ std::vector<int> CharacterService::grantPackage(
 }
 
 void CharacterService::fillSheet(model::CharacterSheet& sheet) const {
-    // Все составляющие листа читаются одним заходом: 3 запроса вместо восьми.
+    // Лист описывает персонажа в том мире, где он сейчас: имущество других
+    // миров осталось за порталом и собирается в elsewhere (сводка + экран).
+    const int here = sheet.character.worldId;
+    // Все составляющие листа читаются одним заходом — 4 запроса.
     const repository::SheetParts parts =
         dao_.loadSheetParts(sheet.character.id);
-    sheet.items = std::move(parts.items);
-    sheet.equipment.insert(parts.equipment.begin(), parts.equipment.end());
+
+    // Повторная сборка (после перехода через портал) не должна копить
+    // прежние коллекции.
+    sheet.items.clear();
+    sheet.equipment.clear();
+    sheet.artifactIds.clear();
+    sheet.artifactSlots.clear();
+    sheet.horseIds.clear();
+    sheet.elsewhere.clear();
+    sheet.branchPoints.clear();
+
     sheet.skillIds = parts.skills;
     sheet.spellIds = parts.spells;
-    sheet.artifactIds = parts.artifacts;
-    sheet.artifactSlots.insert(parts.artifactSlots.begin(),
-                               parts.artifactSlots.end());
-    sheet.horseIds = parts.horses;
     sheet.branchPoints.insert(parts.branchPoints.begin(),
                               parts.branchPoints.end());
+
+    // Мир -> что в нём лежит (для вещей другого мира).
+    std::map<int, model::ElsewhereWorld> other;
+    const auto bucket = [&other](int worldId) -> model::ElsewhereWorld& {
+        auto& entry = other[worldId];
+        entry.worldId = worldId;
+        return entry;
+    };
+
+    for (const model::ItemInstance& item : parts.items) {
+        if (item.worldId && *item.worldId == here)
+            sheet.items.push_back(item);
+        else
+            bucket(item.worldId.value_or(0)).items.push_back(item);
+    }
+    for (const repository::SlotRow& row : parts.equipment) {
+        if (row.worldId == here)
+            sheet.equipment[row.slotId] = row.id;
+        else
+            bucket(row.worldId).equipment[row.slotId] = row.id;
+    }
+    for (const repository::OwnedRow& row : parts.artifacts) {
+        if (row.worldId == here)
+            sheet.artifactIds.push_back(row.id);
+        else
+            bucket(row.worldId).artifactIds.push_back(row.id);
+    }
+    for (const repository::SlotRow& row : parts.artifactSlots) {
+        if (row.worldId == here)
+            sheet.artifactSlots[row.slotId] = row.id;
+        else
+            bucket(row.worldId).artifactSlots[row.slotId] = row.id;
+    }
+    for (const repository::OwnedRow& row : parts.horses) {
+        if (row.worldId == here)
+            sheet.horseIds.push_back(row.id);
+        else
+            bucket(row.worldId).horseIds.push_back(row.id);
+    }
+
+    // Стабильный порядок миров (по id) — предсказуемые текст и кнопки.
+    sheet.elsewhere.reserve(other.size());
+    for (auto& [worldId, entry] : other)
+        sheet.elsewhere.push_back(std::move(entry));
+    std::sort(sheet.elsewhere.begin(), sheet.elsewhere.end(),
+              [](const model::ElsewhereWorld& a,
+                 const model::ElsewhereWorld& b) {
+                  return a.worldId < b.worldId;
+              });
+
     refreshCircles(sheet, cat_);
+}
+
+void CharacterService::reload(model::CharacterSheet& sheet) const {
+    fillSheet(sheet);
 }
 
 model::CharacterSheet
@@ -177,13 +239,16 @@ int CharacterService::giveItem(model::CharacterSheet& sheet,
     // шаблона («выдать несуществующее» — ошибка данных, а не игры).
     const model::ItemTemplate* item =
         repository::byId(cat_.items, cat_.itemIdx, templateId);
-    if (!item) return 0;
+    if (!item || sheet.character.id == 0) return 0;
+    // Новая вещь появляется в текущем мире персонажа.
     const int instanceId =
         dao_.addItemInstance(sheet.character.id, templateId);
+    if (instanceId == 0) return 0;
     model::ItemInstance instance;
     instance.id = instanceId;
     instance.templateId = templateId;
     instance.ownerId = sheet.character.id;
+    instance.worldId = sheet.character.worldId;
     sheet.items.push_back(instance);
     return instanceId;
 }

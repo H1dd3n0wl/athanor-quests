@@ -204,9 +204,10 @@ SheetParts CharacterDao::loadSheetParts(int characterId) const {
     pqxx::nontransaction tx(conn());
     SheetParts out;
 
-    // Экземпляры предметов владельца.
+    // Экземпляры предметов владельца — все миры: мир нужен, чтобы отделить
+    // имущество текущего мира от оставленного за порталом.
     const pqxx::result items = exec_params(tx, 
-        "SELECT id, template_id, durability FROM item_instance "
+        "SELECT id, template_id, world_id, durability FROM item_instance "
         "WHERE owner_id = $1 ORDER BY id",
         characterId);
     out.items.reserve(items.size());
@@ -215,51 +216,70 @@ SheetParts CharacterDao::loadSheetParts(int characterId) const {
         item.id = r["id"].as<int>();
         item.templateId = r["template_id"].as<int>();
         item.ownerId = characterId;
+        if (!r["world_id"].is_null())
+            item.worldId = r["world_id"].as<int>();
         if (!r["durability"].is_null())
             item.durability = r["durability"].as<int>();
         out.items.push_back(std::move(item));
     }
 
-    // Пары «ключ -> значение» одним запросом вместо трёх: 0 — слот
-    // экипировки, 1 — слот артефакта, 2 — ветка прокачки.
-    const pqxx::result pairs = exec_params(tx, 
-        "SELECT 0, equipment_slot_id, item_instance_id FROM "
-        "character_equipment WHERE character_id = $1 "
+    // Надетое: 0 — предмет (мир, слот, экземпляр), 1 — артефакт
+    // (мир, слот, артефакт).
+    const pqxx::result slots = exec_params(tx, 
+        "SELECT 0, world_id, equipment_slot_id, item_instance_id "
+        "FROM character_equipment WHERE character_id = $1 "
         "UNION ALL "
-        "SELECT 1, slot_id, artifact_id FROM character_artifact "
+        "SELECT 1, world_id, slot_id, artifact_id FROM character_artifact "
         "WHERE character_id = $1 AND slot_id IS NOT NULL "
-        "UNION ALL "
-        "SELECT 2, class_id, spent FROM character_branch_points "
-        "WHERE character_id = $1 "
-        "ORDER BY 1, 2",
+        "ORDER BY 1, 2, 3",
         characterId);
-    for (const auto& r : pairs) {
-        auto& target = r[0].as<int>() == 0   ? out.equipment
-                       : r[0].as<int>() == 1 ? out.artifactSlots
-                                             : out.branchPoints;
-        target.emplace_back(r[1].as<int>(), r[2].as<int>());
+    for (const auto& r : slots) {
+        SlotRow row{r[1].as<int>(), r[2].as<int>(), r[3].as<int>()};
+        if (r[0].as<int>() == 0)
+            out.equipment.push_back(row);
+        else
+            out.artifactSlots.push_back(row);
     }
 
-    // Идентификаторы связных сущностей одним запросом вместо четырёх:
-    // 0 — навык, 1 — заклинание, 2 — артефакт (все, включая надетые),
-    // 3 — лошадь.
+    // Связные сущности одним запросом вместо трёх: 0 — артефакт,
+    // 1 — лошадь (обе с миром), 2 — очки ветки (мир не нужен).
     const pqxx::result ids = exec_params(tx, 
+        "SELECT 0, world_id, artifact_id, NULL::int FROM character_artifact "
+        "WHERE character_id = $1 "
+        "UNION ALL "
+        "SELECT 1, world_id, horse_id, NULL::int FROM character_horse "
+        "WHERE character_id = $1 "
+        "UNION ALL "
+        "SELECT 2, 0, class_id, spent FROM character_branch_points "
+        "WHERE character_id = $1 "
+        "ORDER BY 1, 2, 3",
+        characterId);
+    for (const auto& r : ids) {
+        switch (r[0].as<int>()) {
+            case 0:
+                out.artifacts.push_back(
+                    OwnedRow{r[1].as<int>(), r[2].as<int>()});
+                break;
+            case 1:
+                out.horses.push_back(
+                    OwnedRow{r[1].as<int>(), r[2].as<int>()});
+                break;
+            default:
+                out.branchPoints.emplace_back(r[2].as<int>(), r[3].as<int>());
+                break;
+        }
+    }
+
+    // Знания миром не ограничены — читаются отдельно, без world_id.
+    const pqxx::result knowledge = exec_params(tx, 
         "SELECT 0, skill_id FROM character_skill WHERE character_id = $1 "
         "UNION ALL "
         "SELECT 1, spell_id FROM character_spell WHERE character_id = $1 "
-        "UNION ALL "
-        "SELECT 2, artifact_id FROM character_artifact "
-        "WHERE character_id = $1 "
-        "UNION ALL "
-        "SELECT 3, horse_id FROM character_horse WHERE character_id = $1 "
         "ORDER BY 1, 2",
         characterId);
-    for (const auto& r : ids) {
-        auto& target = r[0].as<int>() == 0   ? out.skills
-                       : r[0].as<int>() == 1 ? out.spells
-                       : r[0].as<int>() == 2 ? out.artifacts
-                                             : out.horses;
-        target.push_back(r[1].as<int>());
+    for (const auto& r : knowledge) {
+        (r[0].as<int>() == 0 ? out.skills : out.spells)
+            .push_back(r[1].as<int>());
     }
     return out;
 }
@@ -270,12 +290,20 @@ void CharacterDao::removeCharacter(int id) {
     work.commit();
 }
 
-int CharacterDao::addItemInstance(int ownerId, int templateId) {
+int CharacterDao::addItemInstance(int ownerId, int templateId,
+                                 std::optional<int> worldId) {
     pqxx::work work(conn());
+    // Мир по умолчанию — мир владельца: новая вещь появляется там, где
+    // персонаж находится сейчас. Явный worldId нужен для склада и демо.
     const pqxx::result created = exec_params(work, 
-        "INSERT INTO item_instance (template_id, owner_id) VALUES ($1, $2) "
-        "RETURNING id",
-        templateId, ownerId);
+        "INSERT INTO item_instance (template_id, owner_id, world_id) "
+        "SELECT $1, c.id, COALESCE($3::int, c.world_id) FROM character c "
+        "WHERE c.id = $2 RETURNING id",
+        templateId, ownerId, worldId);
+    if (created.empty()) {  // владельца нет — предмет выдавать некуда
+        work.commit();
+        return 0;
+    }
     const int id = created[0][0].as<int>();
     work.commit();
     return id;
@@ -344,8 +372,11 @@ void CharacterDao::forgetSpell(int characterId, int spellId) {
 
 void CharacterDao::addArtifact(int characterId, int artifactId) {
     pqxx::work work(conn());
+    // Артефакт выдаётся в текущий мир персонажа.
     exec_params(work, "INSERT INTO character_artifact (character_id, "
-                     "artifact_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+                     "artifact_id, world_id) "
+                     "SELECT $1, $2, world_id FROM character WHERE id = $1 "
+                     "ON CONFLICT DO NOTHING",
                      characterId, artifactId);
     work.commit();
 }
@@ -361,24 +392,33 @@ void CharacterDao::removeArtifact(int characterId, int artifactId) {
 void CharacterDao::equipArtifact(int characterId, int artifactId,
                                  int slotId) {
     pqxx::work work(conn());
-    exec_params(work, "UPDATE character_artifact SET slot_id = $3 "
-                      "WHERE character_id = $1 AND artifact_id = $2",
+    // Слоты артефактов — в пределах мира: правим строку текущего мира.
+    exec_params(work, "UPDATE character_artifact ca SET slot_id = $3 "
+                      "FROM character c "
+                      "WHERE ca.character_id = $1 AND ca.artifact_id = $2 "
+                      "AND c.id = ca.character_id "
+                      "AND ca.world_id = c.world_id",
                 characterId, artifactId, slotId);
     work.commit();
 }
 
 void CharacterDao::unequipArtifact(int characterId, int artifactId) {
     pqxx::work work(conn());
-    exec_params(work, "UPDATE character_artifact SET slot_id = NULL "
-                      "WHERE character_id = $1 AND artifact_id = $2",
+    exec_params(work, "UPDATE character_artifact ca SET slot_id = NULL "
+                      "FROM character c "
+                      "WHERE ca.character_id = $1 AND ca.artifact_id = $2 "
+                      "AND c.id = ca.character_id "
+                      "AND ca.world_id = c.world_id",
                 characterId, artifactId);
     work.commit();
 }
 
 void CharacterDao::addHorse(int characterId, int horseId) {
     pqxx::work work(conn());
-    exec_params(work, "INSERT INTO character_horse (character_id, horse_id) "
-                     "VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    exec_params(work, "INSERT INTO character_horse (character_id, horse_id, "
+                     "world_id) "
+                     "SELECT $1, $2, world_id FROM character WHERE id = $1 "
+                     "ON CONFLICT DO NOTHING",
                      characterId, horseId);
     work.commit();
 }
@@ -393,18 +433,26 @@ void CharacterDao::removeHorse(int characterId, int horseId) {
 
 void CharacterDao::equip(int characterId, int slotId, int itemInstanceId) {
     pqxx::work work(conn());
+    // Мир слота — мир самого предмета: надеть вещь из другого мира нельзя
+    // (её там нет). Слот уникален в пределах (персонаж, мир).
     exec_params(work, "INSERT INTO character_equipment (character_id, "
-                     "equipment_slot_id, item_instance_id) VALUES ($1, $2, "
-                     "$3) ON CONFLICT (character_id, equipment_slot_id) DO "
-                     "UPDATE SET item_instance_id = EXCLUDED.item_instance_id",
+                     "world_id, equipment_slot_id, item_instance_id) "
+                     "SELECT $1, i.world_id, $2, i.id FROM item_instance i "
+                     "WHERE i.id = $3 AND i.world_id IS NOT NULL "
+                     "ON CONFLICT (character_id, world_id, equipment_slot_id) "
+                     "DO UPDATE SET item_instance_id = EXCLUDED.item_instance_id",
                      characterId, slotId, itemInstanceId);
     work.commit();
 }
 
 void CharacterDao::unequip(int characterId, int slotId) {
     pqxx::work work(conn());
-    exec_params(work, "DELETE FROM character_equipment WHERE character_id = $1 "
-                     "AND equipment_slot_id = $2",
+    // Снятие — только из слота текущего мира персонажа.
+    exec_params(work, "DELETE FROM character_equipment ce USING character c "
+                     "WHERE ce.character_id = $1 "
+                     "AND ce.equipment_slot_id = $2 "
+                     "AND c.id = ce.character_id "
+                     "AND ce.world_id = c.world_id",
                      characterId, slotId);
     work.commit();
 }

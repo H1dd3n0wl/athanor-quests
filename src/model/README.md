@@ -39,13 +39,17 @@ RAM-кэше `repository::Catalog` в течение всего времени �
 |---|---|
 | `Player.hpp` | Игрок = Telegram-аккаунт: `telegramId`, имя, активный персонаж |
 | `Character.hpp` | Персонаж: привязки (мир/фракция/класс), имя, кэш-уровень, опыт, два баланса (`moneyPp`/`moneyCc`), Легендариум, мана, описание |
-| `ItemInstance.hpp` | Экземпляр предмета: `templateId`, владелец, прочность (последние два — `std::optional`) |
-| `CharacterSheet.hpp/.cpp` | Агрегат «персонаж целиком»: `Character` + инвентарь + id навыков/заклинаний/артефактов/лошадей + слоты экипировки и артефактов + очки веток прокачки. **Единственный тип каталога с методами** — поэтому библиотека `model` статическая (`.cpp` = `instances/CharacterSheet.cpp`) |
+| `ItemInstance.hpp` | Экземпляр предмета: `templateId`, владелец, мир хранения, прочность (последние три — `std::optional`; `worldId` = `nullopt` — вне мира) |
+| `CharacterSheet.hpp/.cpp` | Агрегат «персонаж в текущем мире»: `Character` + инвентарь + id навыков/заклинаний/артефактов/лошадей + слоты экипировки и артефактов + очки веток прокачки + `elsewhere` (имущество других миров). **Единственный тип каталога с методами** — поэтому библиотека `model` статическая (`.cpp` = `instances/CharacterSheet.cpp`) |
 
 `CharacterSheet` — центральная сущность рантайма. Справочные записи в него
 не копируются: навыки, заклинания, артефакты, лошади, круги и ветки хранятся
 как **id**, сами шаблоны берутся из `repository::Catalog`; целиком в листе
-лежат только `Character` и экземпляры предметов. Ключевые методы:
+лежат только `Character` и экземпляры предметов. Лист описывает персонажа в
+**текущем мире**: имущество других миров собрано в `elsewhere`
+(`std::vector<ElsewhereWorld>`, по записи на мир; `worldId = 0` — «вне
+мира»), его раскладывает `game::CharacterService::fillSheet`. Ключевые
+методы:
 
 ```cpp
 bool hasSkill(int) const;  bool hasSpell(int) const;
@@ -55,6 +59,7 @@ int spentPoints() const;    // сумма потраченных очков по
 const ItemInstance* findItem(int instanceId) const;
 const ItemInstance* itemInSlot(int equipmentSlotId) const;
 bool isEquipped(int instanceId) const;
+const ElsewhereWorld* elsewhereFor(int worldId) const;  // nullptr — пусто
 ```
 
 Поля-кэши, заполняемые слоем `game`, а не самим листом:
