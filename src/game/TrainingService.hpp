@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SkillFamilies.hpp"
 #include "dao/Catalog.hpp"
 #include "dao/CharacterDao.hpp"
 #include "instances/CharacterSheet.hpp"
@@ -14,6 +15,8 @@ namespace game {
 enum class TrainingStatus {
     Ok,                   // требования выполнены, средств/очков достаточно
     AlreadyKnown,         // навык/заклинание уже есть у персонажа
+    Superseded,           // у персонажа есть высшая ступень того же семейства:
+                          // низшая не изучается — высшая подразумевает её
     MissingPrerequisite,  // не выучены обязательные навыки-предпосылки
     NotEnoughMoney,       // цена выше баланса соответствующей валюты
     NotEnoughPoints,      // исчерпан пул очков прокачки ветки
@@ -31,14 +34,16 @@ enum class Currency {
 // Результат проверки требований (состояние не меняется).
 struct TrainingCheck {
     TrainingStatus status = TrainingStatus::Unknown;
-    std::optional<int> cost;            // цена в валюте currency (нет = бесплатно)
+    std::optional<int> cost;  // цена в валюте currency; нет — бесплатно
     Currency currency = Currency::None;  // кошелёк оплаты
-    std::optional<int> legendariumCost;  // доплата Легендариумом (древние
-                                         // навыки; cost занимает сс)
-    std::optional<int> pointCost;        // цена в очках прокачки (Основной = 1)
-    std::optional<int> effectiveCategory;  // эффективная категория (для цены)
-    std::vector<int> missingSkillIds;    // невыученные навыки-предпосылки
+    // Доплата Легендариумом: древние навыки, cost занимает сс.
+    std::optional<int> legendariumCost;
+    std::optional<int> pointCost;  // очки прокачки (Основной = 1)
+    std::optional<int> effectiveCategory;  // категория для расчёта цены
+    std::vector<int> missingSkillIds;  // невыученные предпосылки
     std::vector<std::string> customRequirements;  // текстовые требования
+    // При статусе Superseded — перекрывающая (высшая) ступень семейства.
+    int higherSkillId = 0;
 
     bool allowed() const { return status == TrainingStatus::Ok; }
     // Есть требования, которые нельзя проверить автоматически, — решение
@@ -49,9 +54,16 @@ struct TrainingCheck {
 // Тренировка: проверка требований + списание цены и очков прокачки. Кубы и
 // решения о ходе игры — за гейммастером; сервис фиксирует только факт
 // обучения, стоимость и очки. Мутации листа идут через CharacterDao.
+//
+// Ступени навыков схлопываются: «Абсолютное кузнечное дело» подразумевает
+// «Основы кузнечного дела» и остальные ступени того же семейства. Поэтому
+// низшая ступень не продаётся, если высшая уже изучена (Superseded), а
+// требование заклинания по кругу/Познанию удовлетворяет любая ступень не
+// ниже требуемой. Индекс семейств строится один раз в конструкторе.
 class TrainingService {
 public:
-    TrainingService(repository::CharacterDao& dao, const repository::Catalog& cat);
+    TrainingService(repository::CharacterDao& dao,
+                    const repository::Catalog& cat);
 
     // Проверяет, можно ли выучить навык (состояние не меняется): цена по
     // training_price (эффективная категория = родная + сдвиг), очки прокачки
@@ -73,6 +85,7 @@ public:
 private:
     repository::CharacterDao& dao_;
     const repository::Catalog& cat_;
+    const SkillFamilies families_;  // семейства-ступени, см. SkillFamilies
 
     // id мира, где ходовая валюта — рр (Атанор).
     int athanorWorldId() const;

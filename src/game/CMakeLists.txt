@@ -7,6 +7,7 @@ set(GAME_SOURCES
     CharacterService.cpp
     ClassRules.cpp
     EquipmentService.cpp
+    SkillFamilies.cpp
     TrainingService.cpp
 )
 

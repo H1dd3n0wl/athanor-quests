@@ -25,7 +25,7 @@ int ceilDiv(int value, int divisor) {
 
 TrainingService::TrainingService(repository::CharacterDao& dao,
                                  const repository::Catalog& cat)
-    : dao_(dao), cat_(cat) {}
+    : dao_(dao), cat_(cat), families_(cat) {}
 
 int TrainingService::athanorWorldId() const {
     for (const auto& world : cat_.worlds)
@@ -167,9 +167,18 @@ TrainingCheck TrainingService::checkSkill(const model::CharacterSheet& sheet,
         return check;
     }
 
+    // Ступени схлопываются: высшая освоенная ступень семейства подразумевает
+    // все низшие, поэтому покупать их отдельно бессмысленно (и дорого).
+    if (families_.hasHigherKnown(sheet, skillId, &check.higherSkillId)) {
+        check.status = TrainingStatus::Superseded;
+        return check;
+    }
+
     // Навыки-предпосылки (DAG skill_requirement) должны быть выучены все.
+    // Требование низшей ступени удовлетворяет и высшая ступень того же
+    // семейства (см. SkillFamilies).
     for (const int requiredId : skill->requiredSkillIds)
-        if (!sheet.hasSkill(requiredId))
+        if (!families_.knowsAtLeast(sheet, requiredId))
             check.missingSkillIds.push_back(requiredId);
     if (!check.missingSkillIds.empty()) {
         check.status = TrainingStatus::MissingPrerequisite;
@@ -290,7 +299,10 @@ TrainingCheck TrainingService::checkSpell(const model::CharacterSheet& sheet,
         // требование по ней не проверяется.
         if (!name) continue;
         const model::Skill* required = byName(cat_.skills, *name);
-        if (required && !sheet.hasSkill(required->id))
+        // Круг магии и «Познание стихии N» — тоже лестницы ступеней:
+        // заклинание N-го уровня открывает любая ступень не ниже N-й
+        // (высшая подразумевает низшие).
+        if (required && !families_.knowsAtLeast(sheet, required->id))
             check.missingSkillIds.push_back(required->id);
     }
 

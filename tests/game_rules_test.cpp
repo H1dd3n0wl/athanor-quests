@@ -12,6 +12,7 @@
 #include "CharacterService.hpp"
 #include "ClassRules.hpp"
 #include "EquipmentService.hpp"
+#include "SkillFamilies.hpp"
 #include "TrainingService.hpp"
 #include "dao/Catalog.hpp"
 #include "dao/CharacterDao.hpp"
@@ -992,4 +993,217 @@ TEST(EquipmentServiceTest, CombinedMissingSkillsListed) {
     model::CharacterSheet full = makeSheet();
     full.skillIds = {121, 122};
     EXPECT_EQ(svc.checkEquip(full, 11).status, EquipStatus::Ok);
+}
+
+// --- Ступени навыков (SkillFamilies) -------------------------------------------
+//
+// Отдельный справочник: в общем фикстуры ступени не связаны требованиями, а
+// семейство определяется именно структурой DAG (skill_requirement), а не
+// именами. Здесь собраны все три вида лестниц плюс «ловушки» — веточный гейт
+// и одноимённый дубль seed-данных.
+
+namespace {
+
+repository::Catalog makeLadderCatalog() {
+    repository::Catalog cat;
+    cat.worlds = {{1, "Атанор"}, {2, "Псевдонор"}};
+    cat.classes = {{1, "Воин"}, {2, "Маг"}, {3, "Кузнец"}};
+    cat.skillTypes = {{1, "Фундаментальный"},
+                      {2, "Основной"},
+                      {3, "Дополнительный"}};
+    cat.elements = {{1, "Воздух"}, {2, "Вода"}};
+
+    // Атанорская лестница по step: 0 Основы → 3 Абсолютный. Имена склоняются
+    // («Основы кузнечного дела» против «Развитое кузнечное дело») — склейка
+    // идёт по step и основе последнего слова.
+    model::Skill smith0{.id = 401, .worldId = 1, .name = "Основы кузнечного дела",
+                        .classId = 3, .typeId = 2, .category = 1, .step = 0};
+    model::Skill smith1{.id = 402, .worldId = 1, .name = "Развитое кузнечное дело",
+                        .classId = 3, .typeId = 2, .category = 1, .step = 1,
+                        .requiredSkillIds = {401}};
+    model::Skill smith2{.id = 403, .worldId = 1, .name = "Искусное кузнечное дело",
+                        .classId = 3, .typeId = 2, .category = 1, .step = 2,
+                        .requiredSkillIds = {402}};
+    model::Skill smith3{.id = 404, .worldId = 1, .name = "Абсолютное кузнечное дело",
+                        .classId = 3, .typeId = 2, .category = 1, .step = 3,
+                        .requiredSkillIds = {403}};
+
+    // Круги магии Атанора: порядковое числительное в начале имени.
+    model::Skill air1{.id = 410, .worldId = 1, .name = "1-ый круг магии Воздуха",
+                      .classId = 2, .typeId = 2, .category = 1, .step = 0};
+    model::Skill air2{.id = 411, .worldId = 1, .name = "2-ой круг магии Воздуха",
+                      .classId = 2, .typeId = 2, .category = 1, .step = 1,
+                      .requiredSkillIds = {410}};
+    model::Skill air3{.id = 412, .worldId = 1, .name = "3-ий круг магии Воздуха",
+                      .classId = 2, .typeId = 2, .category = 1, .step = 2,
+                      .requiredSkillIds = {411}};
+
+    // Псевдонорская лестница без step: номер в конце имени.
+    model::Skill ancient1{.id = 421, .worldId = 2, .name = "Древнее мастерство 1",
+                          .typeId = 3, .legendariumCost = 1};
+    model::Skill ancient2{.id = 422, .worldId = 2, .name = "Древнее мастерство 2",
+                          .typeId = 3, .legendariumCost = 2,
+                          .requiredSkillIds = {421}};
+    model::Skill ancient3{.id = 423, .worldId = 2, .name = "Древнее мастерство 3",
+                          .typeId = 3, .legendariumCost = 3,
+                          .requiredSkillIds = {422}};
+    // Похожее имя, но не ступень: хвост «Q» не число.
+    model::Skill ancientBad{.id = 424, .worldId = 2,
+                            .name = "Древнее мастерство Q", .typeId = 3};
+
+    // Веточный гейт: требует другой навык той же ступени — не семейство.
+    model::Skill sword1{.id = 430, .worldId = 1, .name = "Основы владения мечом",
+                        .classId = 1, .typeId = 2, .category = 1, .step = 0};
+    // Вторая ступень меча требует и предыдущую ступень меча, и «Развитое
+    // воинство» — то есть смешивает лестничное ребро с веточным гейтом.
+    model::Skill sword2{.id = 431, .worldId = 1, .name = "Развитое владение мечом",
+                        .classId = 1, .typeId = 2, .category = 1, .step = 1,
+                        .requiredSkillIds = {430, 432}};
+    model::Skill warfare1{.id = 432, .worldId = 1, .name = "Развитое воинство",
+                          .classId = 1, .typeId = 2, .category = 1, .step = 1};
+
+    // Одноимённый дубль seed-данных: две «Кузнечные магии» без требований
+    // друг к другу — структурно это разные одиночные навыки.
+    model::Skill smithMagic1{.id = 440, .worldId = 1, .name = "Кузнечная магия",
+                             .classId = 3, .typeId = 3};
+    model::Skill smithMagic2{.id = 441, .worldId = 1, .name = "Кузнечная магия",
+                             .classId = 3, .typeId = 3};
+
+    cat.skills = {smith0,      smith1,      smith2,      smith3,
+                  air1,        air2,        air3,        ancient1,
+                  ancient2,    ancient3,    ancientBad,  sword1,
+                  sword2,      warfare1,    smithMagic1, smithMagic2};
+
+    // Цены: ступени 0..3 категории I атанорской ветки basic.
+    cat.trainingPrices = {{1, 1, "basic", 1, 0, 10},
+                          {2, 1, "basic", 1, 1, 20},
+                          {3, 1, "basic", 1, 2, 30},
+                          {4, 1, "basic", 1, 3, 40}};
+
+    // Заклинания: уровень 1 требует «1-ый круг магии Воздуха».
+    cat.spells = {{.id = 451, .worldId = 1, .name = "Удар ветра",
+                   .spellTypeId = 1, .level = 1, .elementIds = {1}},
+                  {.id = 452, .worldId = 1, .name = "Порыв",
+                   .spellTypeId = 1, .level = 2, .elementIds = {1}}};
+
+    cat.buildIndexes();
+    return cat;
+}
+
+const repository::Catalog& ladderCatalog() {
+    static const repository::Catalog cat = makeLadderCatalog();
+    return cat;
+}
+
+}  // namespace
+
+TEST(SkillFamiliesTest, StepLadderIsOneFamily) {
+    const game::SkillFamilies families(ladderCatalog());
+
+    const game::SkillFamily* family = families.familyOf(402);
+    ASSERT_NE(family, nullptr);
+    EXPECT_EQ(family->skillIds,
+              (std::vector<int>{401, 402, 403, 404}));  // по возрастанию ступени
+    EXPECT_EQ(families.sizeOf(404), 4);
+    EXPECT_EQ(families.stageOf(401), 1);
+    EXPECT_EQ(families.stageOf(404), 4);
+}
+
+TEST(SkillFamiliesTest, CollapseKeepsOnlyHighestStage) {
+    const repository::Catalog& cat = ladderCatalog();
+    const game::SkillFamilies families(cat);
+
+    model::CharacterSheet sheet;
+    sheet.skillIds = {401, 402, 403};
+    EXPECT_EQ(families.collapse(sheet), (std::vector<int>{403}));
+    EXPECT_EQ(families.topKnownId(sheet, 401), 403);
+
+    // Высшая ступень удовлетворяет требование низшей и перекрывает её.
+    EXPECT_TRUE(families.knowsAtLeast(sheet, 401));
+    EXPECT_FALSE(families.knowsAtLeast(sheet, 404));
+    int higher = 0;
+    EXPECT_TRUE(families.hasHigherKnown(sheet, 401, &higher));
+    EXPECT_EQ(higher, 403);
+    EXPECT_FALSE(families.hasHigherKnown(sheet, 403, &higher));
+}
+
+TEST(SkillFamiliesTest, NumberedAndOrdinalLadders) {
+    const repository::Catalog& cat = ladderCatalog();
+    const game::SkillFamilies families(cat);
+
+    // «Древнее мастерство 1..3» — номер в конце имени, step в данных пуст.
+    EXPECT_EQ(families.sizeOf(421), 3);
+    EXPECT_EQ(families.stageOf(423), 3);
+    EXPECT_EQ(families.sizeOf(424), 0);  // «… Q» — не ступень
+
+    // Круги магии — порядковое числительное в начале имени.
+    EXPECT_EQ(families.sizeOf(411), 3);
+
+    model::CharacterSheet sheet;
+    sheet.skillIds = {421, 422};
+    EXPECT_EQ(families.collapse(sheet), (std::vector<int>{422}));
+}
+
+TEST(SkillFamiliesTest, BranchGateAndSameNameStaySingle) {
+    const repository::Catalog& cat = ladderCatalog();
+    const game::SkillFamilies families(cat);
+
+    // «Развитое владение мечом» требует «Основы владения мечом» и
+    // «Развитое воинство»: первое ребро лестничное, второе — веточный гейт
+    // (разные основы имён), поэтому семейство не склеивает разные линии.
+    EXPECT_EQ(families.sizeOf(431), 2);
+    EXPECT_EQ(families.familyOf(432), nullptr);
+    EXPECT_EQ(families.sizeOf(432), 0);
+
+    // Одноимённые «Кузнечные магии» структурно не связаны — обе одиночные,
+    // и схлопывание не склеивает их по имени.
+    EXPECT_EQ(families.familyOf(440), nullptr);
+    EXPECT_EQ(families.familyOf(441), nullptr);
+    model::CharacterSheet sheet;
+    sheet.skillIds = {440, 441};
+    EXPECT_EQ(families.collapse(sheet), (std::vector<int>{440, 441}));
+}
+
+TEST(TrainingServiceTest, HigherStageBlocksLowerPurchase) {
+    const repository::Catalog& cat = ladderCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    model::CharacterSheet sheet;
+    sheet.character.id = 1;
+    sheet.character.worldId = 1;
+    sheet.character.classId = 3;
+    sheet.character.moneyPp = 1000;
+    // Ступень 1 не изучалась, но ступень 3 у персонажа есть — покупать
+    // низшую незачем.
+    sheet.skillIds = {402, 403};
+    const game::TrainingCheck check = svc.checkSkill(sheet, 401);
+    EXPECT_EQ(check.status, TrainingStatus::Superseded);
+    EXPECT_EQ(check.higherSkillId, 403);
+    EXPECT_FALSE(check.allowed());
+
+    // Следующая ступень после высшей изученной — покупается как обычно.
+    EXPECT_EQ(svc.checkSkill(sheet, 404).status, TrainingStatus::Ok);
+}
+
+TEST(TrainingServiceTest, SpellRequirementMetByHigherCircle) {
+    const repository::Catalog& cat = ladderCatalog();
+    repository::CharacterDao dao;
+    game::TrainingService svc(dao, cat);
+
+    // Пустой лист: заклинание 1-го уровня требует «1-ый круг магии Воздуха».
+    model::CharacterSheet empty;
+    empty.character.id = 1;
+    game::TrainingCheck check = svc.checkSpell(empty, 451);
+    EXPECT_EQ(check.status, TrainingStatus::MissingPrerequisite);
+    ASSERT_EQ(check.missingSkillIds.size(), 1u);
+    EXPECT_EQ(check.missingSkillIds[0], 410);
+
+    // Изучен только 3-ий круг: он подразумевает 1-ый и 2-ой — заклинания
+    // первого и второго уровня доступны.
+    model::CharacterSheet sheet;
+    sheet.character.id = 1;
+    sheet.skillIds = {412};
+    EXPECT_EQ(svc.checkSpell(sheet, 451).status, TrainingStatus::Ok);
+    EXPECT_EQ(svc.checkSpell(sheet, 452).status, TrainingStatus::Ok);
 }

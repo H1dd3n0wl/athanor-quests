@@ -48,7 +48,8 @@
 | `TrainingService.hpp/.cpp` | Обучение навыкам и заклинаниям: предпосылки, очки ветки, цена (рр/сс/L) |
 | `EquipmentService.hpp/.cpp` | Надевание/снятие/замена предметов, обязательные навыки Псевдонорской экипировки (Древнее мастерство, Владение оружием, Абсолютное плутовское оружие, Физическая сила) |
 | `ArtifactService.hpp/.cpp` | Выдача и надевание артефактов в слоты с правилами не-дубликата и занятости слота |
-| `CMakeLists.txt` | Цель `game` (явный список 6 `.cpp`) |
+| `SkillFamilies.hpp/.cpp` | Семейства навыков-ступеней: лестницы «Основы → Развитый → Искусный → Абсолютный», круги магии, «Познание X N», «Древнее мастерство N»; схлопывание листа до высшей ступени |
+| `CMakeLists.txt` | Цель `game` (явный список 7 `.cpp`) |
 
 ## Ключевой API
 
@@ -77,11 +78,24 @@ TrainingCheck trainSkill(CharacterSheet&, int skillId);
 TrainingCheck checkSpell(const CharacterSheet&, int spellId) const;
 TrainingCheck learnSpell(CharacterSheet&, int spellId);
 // TrainingCheck: status, cost, currency, pointCost, effectiveCategory,
-//                legendariumCost, missingSkillIds, customRequirements;
+//                legendariumCost, missingSkillIds, customRequirements,
+//                higherSkillId;
 //                allowed(), needsGmApproval()
-// TrainingStatus: Ok, AlreadyKnown, MissingPrerequisite, NotEnoughMoney,
-//                 NotEnoughPoints, Unknown
+// TrainingStatus: Ok, AlreadyKnown, Superseded, MissingPrerequisite,
+//                 NotEnoughMoney, NotEnoughPoints, Unknown
 ```
+
+Ступени навыков «схлопываются» (см. `SkillFamilies`): если у персонажа
+есть высшая ступень семейства, низшая не продаётся — `Superseded` с
+`higherSkillId` (перекрывающая ступень). Предпосылки и требования
+заклинаний проверяются через `knowsAtLeast`: высшая ступень удовлетворяет
+требование низшей.
+
+Обычным обучением состояние «есть ступень N, нет N−1» не получить: лестницы
+в `prepared_data` плотные (у каждой ступени в предпосылках стоит предыдущая),
+поэтому `Superseded` — страховка для состояний, пришедших из бесплатной
+выдачи ГМ (`grantSkillGm` правил не проверяет) или ручной правки БД, а не
+игровой путь.
 
 Цена берётся из `training_price` по (мир, группа `basic`/`mage`,
 категория, ступень); **строки цены нет — обучение бесплатное**. Валюта
@@ -138,6 +152,44 @@ ArtifactStatus unequip(CharacterSheet&, int artifactId);
 // ArtifactStatus: Ok, UnknownArtifact, AlreadyOwned, NotOwned,
 //                 AlreadyEquipped, SlotTaken, NotEquipped
 ```
+
+### `game::SkillFamilies`
+```cpp
+SkillFamilies(const repository::Catalog&);                 // индекс строится один раз
+const SkillFamily* familyOf(int skillId) const;            // nullptr — одиночный навык
+int stageOf(int skillId) const;                            // 1..N, 0 — вне семейства
+int sizeOf(int skillId) const;                             // ступеней в семействе, 0 — нет
+int topKnownId(const CharacterSheet&, int skillId) const;  // высшая изученная, 0 — нет
+bool knowsAtLeast(const CharacterSheet&, int skillId) const;
+bool hasHigherKnown(const CharacterSheet&, int skillId, int* higherSkillId) const;
+std::vector<int> collapse(const CharacterSheet&) const;    // по одному id на семейство
+std::size_t familyCount() const;
+```
+
+Семейство определяется **структурой DAG** (`skill_requirement`), а не
+именем: в справочнике есть одноимённые навыки, а имена ступеней склоняются
+(«Основы кузнечного дела» против «Развитое кузнечное дело»). Ребро B→A
+считается «ступенчатым» по одному из правил:
+
+1. **S** — у обоих есть `step`, `B.step == A.step + 1` и последние слова
+   имён совпадают по основе (3 символа);
+2. **N** — число в конце имени, основа совпадает, `nB == nA + 1`
+   («Древнее мастерство 2» → «3»);
+3. **O** — порядковое числительное (`2-ой`, `3-ий`, `2-ого`), основа
+   совпадает, числа соседние («2-ой круг магии Воды» → «3-ий…»).
+
+Остальные рёбра DAG — веточные гейты («Развитое владение мечом» требует
+«Развитое воинство») и семейств не образуют. Компоненты связности
+собираются union-find, компонента размера 1 — одиночный навык.
+
+Фактические данные: 238 навыков, 33 семейства (12 по 4 ступени и 21 по 5),
+153 навыка входят в семейства (120 схлопываются), 85 одиночных. Аномалия
+seed-данных — две записи «Кузнечная магия» (id 90 и 211), структурно не
+связанные; алгоритм их не склеивает (и не должен).
+
+Схлопывание — **только представление**: `character_skill` в БД хранит все
+изученные навыки, `perfectionLevel`, правила экипировки и уровни
+мастерства продолжают работать по сырым `skillIds`.
 
 ### `game::CatalogQuery` (свободные функции)
 `findItems`, `findCreatures`, `findFractions`, `findSkills`, `findSpells`,

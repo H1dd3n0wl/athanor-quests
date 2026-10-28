@@ -7,11 +7,21 @@ GoogleTest (v1.5.12, через `FetchContent` в `CMakeLists.txt`; систем
 ## game_rules_test.cpp
 
 Тесты правил слоя `src/game/`: `ClassRules`, `CatalogQuery`, `TrainingService`
-(`checkSkill`/`checkSpell`) и `EquipmentService` (`checkEquip`,
-`ancientMasteryLevel`). Справочники и лист персонажа собираются в памяти
-(фикстуры `makeCatalog`/`makeSheet`), PostgreSQL не нужен: `CharacterDao`
+(`checkSkill`/`checkSpell`), `EquipmentService` (`checkEquip`,
+`ancientMasteryLevel`) и `SkillFamilies` (лестницы ступеней, схлопывание
+листа, семейство-осведомлённые проверки). Справочники и лист персонажа
+собираются в памяти (фикстуры `makeCatalog`/`makeSheet`, для ступеней —
+`makeLadderCatalog`), PostgreSQL не нужен: `CharacterDao`
 создаётся в тестовом режиме (конструктор без аргументов) и никогда не вызывается —
 проверяемые пути работают только по листу и `Catalog`.
+
+Тесты ступеней (`SkillFamiliesTest`) проверяют три вида лестниц: по `step`
+(«Основы кузнечного дела» → «Развитое кузнечное дело»), по номеру в конце
+имени («Древнее мастерство 1..3») и по порядковому числительному («2-ой круг
+магии Воздуха» → «3-ий…»), а также две «ловушки» реальных данных: веточный
+гейт (ребро на другой навык той же ступени) и одноимённый дубль «Кузнечная
+магия». Плюс отказ `Superseded` при покупке низшей ступени и то, что высшая
+ступень удовлетворяет требование заклинания по кругу/Познанию.
 
 Не покрыты мутации (`trainSkill`, `learnSpell`, `equip`/`unequip`): они пишут
 через DAO и требуют живой БД — это территория `database/validate.sh`

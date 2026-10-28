@@ -106,7 +106,8 @@ src/
                    игровое состояние); без I/O
   repository/      загрузка БД (init_db), DAO, парсеры CSV (parser/)
   game/            игровая логика и правила (TrainingService,
-                   EquipmentService, ArtifactService, ClassRules, …)
+                   EquipmentService, ArtifactService, ClassRules,
+                   SkillFamilies — схлопывание ступеней навыков, …)
   app/             конфигурация процесса (env)
   bot/             Telegram-слой (botlib): BotApp, шина команд, views
   main.cpp         точка входа бота
