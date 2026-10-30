@@ -186,9 +186,12 @@ void sendCategoryPage(TgBot::Bot& tg, SessionStore& sessions,
                            nullptr, nullptr, keyboard);
 }
 
-// Карточка записи по id последнего запроса.
+// Карточка записи по id (без участия последнего запроса). withBack —
+// кнопка «↩️ К списку»: нужна только в браузере справочника, где список —
+// страница последнего поиска.
 void sendCard(TgBot::Bot& tg, const repository::Catalog& cat,
-              std::int64_t chatId, const std::string& code, int id) {
+              std::int64_t chatId, const std::string& code, int id,
+              bool withBack = true) {
     // Результаты поиска не пересчитываются: карточка строится по id из
     // callback-данных кнопки, поэтому запись может не входить в результаты
     // последнего запроса (остались кнопки старой выдачи) — на построение
@@ -235,6 +238,10 @@ void sendCard(TgBot::Bot& tg, const repository::Catalog& cat,
         CommandBus::reply(tg, chatId, "Запись не найдена (устаревшая кнопка?).");
         return;
     }
+    if (!withBack) {
+        CommandBus::reply(tg, chatId, views::truncate(text, 4000));
+        return;
+    }
     auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
     keyboard->inlineKeyboard.push_back(
         {cbButton("wiki:cat:" + code + ":0", "↩️ К списку")});
@@ -252,6 +259,13 @@ std::pair<std::string, std::size_t> splitData(const std::string& data,
 }
 
 }  // namespace
+
+void sendEntityCard(TgBot::Bot& tg, const repository::Catalog& cat,
+                    std::int64_t chatId, const std::string& code, int id) {
+    // Карточка без кнопки «К списку»: экраны разделов персонажа не
+    // привязаны к поисковому запросу.
+    sendCard(tg, cat, chatId, code, id, false);
+}
 
 void registerWiki(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
                   const repository::Catalog& cat) {
@@ -318,7 +332,7 @@ void registerAliases(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
                                 : text.substr(space + 1);
                         Session& session = sessions.forUser(message->chat->id);
                         session.lastQuery = query;
-                        session.screen = Screen::Wiki;
+                        session.screen = Screen::Main;
                         sendCategoryPage(tg, sessions, cat,
                                          message->chat->id, alias.code, 0);
                     });
@@ -331,7 +345,7 @@ void showSearchResults(TgBot::Bot& tg, SessionStore& sessions,
     Session& session = sessions.forUser(chatId);
     session.lastQuery = query;
     session.awaiting = Input::None;
-    session.screen = Screen::Wiki;
+    session.screen = Screen::Main;
     sendSummary(tg, sessions, cat, chatId);
 }
 

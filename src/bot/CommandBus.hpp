@@ -49,6 +49,12 @@ public:
     static void reply(TgBot::Bot& tg, std::int64_t chatId,
                       const std::string& text);
 
+    // То же с reply-клавиатурой — переключение меню (ReplyKeyboardMarkup,
+    // см. keyboards.hpp: главное меню, меню персонажа, экран навыков).
+    static void reply(TgBot::Bot& tg, std::int64_t chatId,
+                      const std::string& text,
+                      std::shared_ptr<TgBot::ReplyKeyboardMarkup> markup);
+
     // chat-id сообщения колбэка (может быть недоступным) или 0.
     static std::int64_t chatIdOf(const TgBot::CallbackQuery::Ptr& query);
 

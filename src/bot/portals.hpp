@@ -25,4 +25,11 @@ void registerPortals(CommandBus& bus, TgBot::Bot& tg,
                      game::TravelService& travel,
                      const repository::Catalog& cat);
 
+// Экран списка порталов: миры-куда (с 15 уровня) или отказ по уровню.
+// Общая точка входа для команды /portal и подэкрана кнопки «Портал» —
+// тот же список, что открывается колбэком tp:list.
+void showPortalList(TgBot::Bot& tg, game::CharacterService& chars,
+                    game::TravelService& travel,
+                    const repository::Catalog& cat, std::int64_t chatId);
+
 }  // namespace bot::tp

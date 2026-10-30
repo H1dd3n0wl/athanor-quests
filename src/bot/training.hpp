@@ -21,6 +21,11 @@ void registerTraining(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
                       game::TrainingService& training,
                       const repository::Catalog& cat);
 
+// Запускает поток обучения без аргумента: бот ждёт название навыка или
+// заклинания. Общая точка входа для команды /train и кнопки «Обучение».
+void startTraining(TgBot::Bot& tg, SessionStore& sessions,
+                   std::int64_t chatId);
+
 // Текст при ожидании названия навыка/заклинания (текстовый обработчик
 // BotApp::registerHandlers, Input::TrainQuery).
 void handleTrainQueryInput(TgBot::Bot& tg, SessionStore& sessions,

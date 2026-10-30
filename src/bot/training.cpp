@@ -213,6 +213,13 @@ void doTrain(TgBot::Bot& tg, SessionStore& sessions,
 
 }  // namespace
 
+void startTraining(TgBot::Bot& tg, SessionStore& sessions,
+                   std::int64_t chatId) {
+    Session& session = sessions.forUser(chatId);
+    session.awaiting = Input::TrainQuery;
+    CommandBus::reply(tg, chatId, "Введите название навыка или заклинания:");
+}
+
 void registerTraining(CommandBus& bus, TgBot::Bot& tg,
                       SessionStore& sessions, game::CharacterService& chars,
                       game::TrainingService& training,
@@ -227,11 +234,7 @@ void registerTraining(CommandBus& bus, TgBot::Bot& tg,
                                        text.substr(space + 1));
                         return;
                     }
-                    Session& session = sessions.forUser(message->chat->id);
-                    session.awaiting = Input::TrainQuery;
-                    CommandBus::reply(tg, message->chat->id,
-                                      "Введите название навыка или "
-                                      "заклинания:");
+                    startTraining(tg, sessions, message->chat->id);
                 });
 
     bus.callback("tr:pick:", [&tg, &sessions, &chars, &training,

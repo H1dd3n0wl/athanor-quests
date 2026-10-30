@@ -29,4 +29,11 @@ void showSearchResults(TgBot::Bot& tg, SessionStore& sessions,
                        const repository::Catalog& cat, std::int64_t chatId,
                        const std::string& query);
 
+// Карточка справочника по коду категории и id ("items"/"spells"/…), та же,
+// что открывается колбэком wiki:card — но без кнопки «К списку»: пакетные
+// чужие экраны (описания предметов/заклинаний/артефактов) заканчиваются
+// обычным текстом. Вызывается из bot/character.cpp (экраны разделов).
+void sendEntityCard(TgBot::Bot& tg, const repository::Catalog& cat,
+                    std::int64_t chatId, const std::string& code, int id);
+
 }  // namespace bot::wiki

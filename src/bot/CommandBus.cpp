@@ -171,4 +171,16 @@ void CommandBus::reply(TgBot::Bot& tg, std::int64_t chatId,
     }
 }
 
+void CommandBus::reply(TgBot::Bot& tg, std::int64_t chatId,
+                       const std::string& text,
+                       std::shared_ptr<TgBot::ReplyKeyboardMarkup> markup) {
+    try {
+        tg.getApi().sendMessage(chatId, sanitizeUtf8(text), nullptr, nullptr,
+                                std::move(markup));
+    } catch (const std::exception& e) {
+        utils::log_error("sendMessage упал (chat " + std::to_string(chatId) +
+                         "): " + e.what());
+    }
+}
+
 }  // namespace bot

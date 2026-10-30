@@ -52,50 +52,6 @@ std::string leftBehindText(const LeftBehind& left) {
     return out;
 }
 
-// Экран списка: либо отказ по уровню, либо миры, куда ведёт портал.
-void sendPortalList(TgBot::Bot& tg, game::CharacterService& chars,
-                    game::TravelService& travel,
-                    const repository::Catalog& cat, std::int64_t chatId) {
-    const auto sheet = chars.activeSheet(chatId);
-    if (!sheet) {
-        CommandBus::reply(
-            tg, chatId,
-            "Активный персонаж не выбран. Список: /characters, создание: "
-            "/newchar.");
-        return;
-    }
-    const model::Character& ch = sheet->character;
-    std::ostringstream text;
-    text << "🚪 Порталы («" << ch.name << "», "
-         << views::worldName(cat, ch.worldId) << ")\n";
-    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
-
-    if (ch.level < game::TravelService::kPortalLevel) {
-        const int remaining = game::TravelService::kPortalLevel - ch.level;
-        text << "Уровень " << ch.level << " — портал закрыт.\n"
-             << "Право прохода открывается на "
-             << game::TravelService::kPortalLevel << " уровне: осталось "
-             << views::count(remaining, "уровень", "уровня", "уровней") << ".";
-        keyboard->inlineKeyboard.push_back({cbButton("sh:sheet", "← К листу")});
-        tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
-        return;
-    }
-
-    text << "Уровень " << ch.level << " — портал открыт.\nКуда ведём:";
-    for (const auto& destination : travel.destinations(*sheet)) {
-        text << "\n  · " << destination.name;
-        keyboard->inlineKeyboard.push_back(
-            {cbButton("tp:go:" + std::to_string(destination.worldId),
-                      "→ " + destination.name)});
-    }
-    text << "\n\nПереход переносит только персонажа: вещи, экипировка, "
-            "артефакты и лошади остаются здесь.\n"
-            "Навыки, заклинания, мана и очки прокачки — с вами; деньги в "
-            "каждом мире свои.";
-    keyboard->inlineKeyboard.push_back({cbButton("sh:sheet", "← К листу")});
-    tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
-}
-
 // Экран подтверждения: что останется здесь и что ждёт в другом мире.
 void sendConfirm(TgBot::Bot& tg, game::CharacterService& chars,
                  game::TravelService& travel, const repository::Catalog& cat,
@@ -145,19 +101,67 @@ void sendConfirm(TgBot::Bot& tg, game::CharacterService& chars,
 
 }  // namespace
 
+// Список порталов: команда /portal, колбэк tp:list, кнопка «Путешествие».
+void showPortalList(TgBot::Bot& tg, game::CharacterService& chars,
+                    game::TravelService& travel,
+                    const repository::Catalog& cat, std::int64_t chatId) {
+    const auto sheet = chars.activeSheet(chatId);
+    if (!sheet) {
+        CommandBus::reply(
+            tg, chatId,
+            "Активный персонаж не выбран. Список: /characters, создание: "
+            "/newchar.");
+        return;
+    }
+    const model::Character& ch = sheet->character;
+    std::ostringstream text;
+    text << "🚪 Порталы («" << ch.name << "», "
+         << views::worldName(cat, ch.worldId) << ")\n";
+    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+
+    if (ch.level < game::TravelService::kPortalLevel) {
+        const int remaining = game::TravelService::kPortalLevel - ch.level;
+        text << "Уровень " << ch.level << " — портал закрыт.\n"
+             << "Право прохода открывается на "
+             << game::TravelService::kPortalLevel << " уровне: осталось "
+             << views::count(remaining, "уровень", "уровня", "уровней") << ".";
+        // Без inline-кнопок: возврат — командой /portal или [Путешествие].
+        CommandBus::reply(tg, chatId, text.str());
+        return;
+    }
+
+    text << "Уровень " << ch.level << " — портал открыт.\nКуда ведём:";
+    for (const auto& destination : travel.destinations(*sheet)) {
+        text << "\n  · " << destination.name;
+        keyboard->inlineKeyboard.push_back(
+            {cbButton("tp:go:" + std::to_string(destination.worldId),
+                      "→ " + destination.name)});
+    }
+    text << "\n\nПереход переносит только персонажа: вещи, экипировка, "
+            "артефакты и лошади остаются здесь.\n"
+            "Навыки, заклинания, мана и очки прокачки — с вами; деньги в "
+            "каждом мире свои.";
+    // Кнопки — только миры-куда; без «К листу» (ломала сценарий портала).
+    if (keyboard->inlineKeyboard.empty()) {
+        CommandBus::reply(tg, chatId, text.str());
+        return;
+    }
+    tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
+}
+
 void registerPortals(CommandBus& bus, TgBot::Bot& tg,
                      game::CharacterService& chars,
                      game::TravelService& travel,
                      const repository::Catalog& cat) {
     bus.command("portal", [&tg, &chars, &travel,
                            &cat](TgBot::Message::Ptr message) {
-        sendPortalList(tg, chars, travel, cat, message->chat->id);
+        showPortalList(tg, chars, travel, cat, message->chat->id);
     });
 
     // Кнопка «🚪 Портал» на листе персонажа.
     bus.callback("tp:list", [&tg, &chars, &travel,
                              &cat](TgBot::CallbackQuery::Ptr query) {
-        sendPortalList(tg, chars, travel, cat, CommandBus::chatIdOf(query));
+        showPortalList(tg, chars, travel, cat, CommandBus::chatIdOf(query));
     });
 
     // Выбор мира: показать подтверждение с тем, что останется.
@@ -220,7 +224,7 @@ void registerPortals(CommandBus& bus, TgBot::Bot& tg,
     // Отмена — назад к списку миров.
     bus.callback("tp:no", [&tg, &chars, &travel,
                            &cat](TgBot::CallbackQuery::Ptr query) {
-        sendPortalList(tg, chars, travel, cat, CommandBus::chatIdOf(query));
+        showPortalList(tg, chars, travel, cat, CommandBus::chatIdOf(query));
     });
 }
 
