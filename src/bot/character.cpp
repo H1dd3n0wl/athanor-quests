@@ -162,6 +162,18 @@ void createFromDraft(TgBot::Bot& tg, SessionStore& sessions,
                      const repository::Catalog& cat,
                      std::int64_t chatId, int classId) {
     Session& session = sessions.forUser(chatId);
+    // Диалог создания открыт ровно пока в сессии есть имя (вводится в
+    // Input::CharName, чистится в завершении создания). Кнопки nc:class:
+    // остаются в чате навсегда: после завершения диалога или рестарта
+    // бота нажатие по ним больше не должно создавать персонаж с пустым
+    // именем/миров (раньше падало на FK character_world_id_fkey).
+    if (session.newCharName.empty()) {
+        CommandBus::reply(
+            tg, chatId,
+            "Диалог создания завершён (устаревшая кнопка). Создать нового "
+            "персонажа: /newchar или [Персонаж] → «➕ Добавить персонажа».");
+        return;
+    }
     // Подпись игрока при первом заходе запоминается в /characters; здесь
     // имя может быть неизвестно — создаём игрока с пустой подписью.
     const int playerId = dao.findOrCreatePlayer(chatId, "");
@@ -580,6 +592,16 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
         // "csel:" — 5 символов, дальше id персонажа.
         const int characterId = std::stoi(data.substr(5));
         const int playerId = dao.findOrCreatePlayer(chatId, "");
+        // Существование и владение проверяем ДО selectActive: иначе
+        // несуществующий id ушёл бы в player.active_character_id (FK
+        // fk_player_active_character) и упал бы вместо внятного ответа.
+        const std::optional<model::Character> ch =
+            dao.getCharacter(characterId);
+        if (!ch || ch->playerId != playerId) {
+            CommandBus::reply(tg, chatId,
+                              "Персонаж не найден (устаревшая кнопка?).");
+            return;
+        }
         const auto sheet = chars.selectActive(playerId, characterId);
         if (!sheet) {
             CommandBus::reply(tg, chatId,
@@ -653,12 +675,21 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
         showCharacterList(tg, dao, chars, cat, chatId, "");
     });
 
-    // Шаг диалога: мир → класс.
+    // Шаг диалога: мир → класс. Диалог открыт, пока есть имя (ввод
+    // завершён, создание нет); после рестарта бота или завершения
+    // создания устаревшая кнопка не должна задавать мир.
     bus.callback("nc:world:", [&tg, &sessions,
                                &cat](TgBot::CallbackQuery::Ptr query) {
         const std::int64_t chatId = CommandBus::chatIdOf(query);
         const std::string& data = query->data.value_or("");
         Session& session = sessions.forUser(chatId);
+        if (session.newCharName.empty()) {
+            CommandBus::reply(
+                tg, chatId,
+                "Диалог создания завершён (устаревшая кнопка). Создать "
+                "нового персонажа: /newchar.");
+            return;
+        }
         // "nc:world:" — 9 символов, дальше id мира.
         session.newCharWorldId = std::stoi(data.substr(9));
         sendClasses(tg, cat, chatId);
