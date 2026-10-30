@@ -63,6 +63,19 @@ std::string skillCard(const repository::Catalog& cat,
 std::string skillLadder(const model::CharacterSheet& sheet,
                         const game::SkillFamilies& families, int skillId);
 
+// Экран «Навыки» reply-меню персонажа (diagrams/prompt.txt): шапка
+// «Имя(уровень/уровень совершенствования) · родной класс · текущее
+// местоположение», далее группы навыков, оглавленные талантом класса
+// (высшая освоенная ступень семейства «Фундаментальный»). Внутри группы —
+// атанорские основные, затем псевдонорские основные, затем строка
+// «Доп навыки: …». Исключение — дополнительные навыки «Архимагия»: они
+// выводятся рядом с талантом Мага («… + Архимагия N»). Навыки Псевдонора
+// без ветки («Древнее мастерство», «Древняя подготовка») — отдельной
+// группой «Псевдонор»; прочие нестандартные — группой «Прочее».
+std::string skillsSummary(const repository::Catalog& cat,
+                          const model::CharacterSheet& sheet,
+                          const game::SkillFamilies& families);
+
 // Согласование числа с существительным: count(3, "навык", "навыка",
 // "навыков") → "3 навыка".
 std::string count(int value, const char* one, const char* few,

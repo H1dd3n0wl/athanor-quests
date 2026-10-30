@@ -5,6 +5,7 @@
 #include "views/sheet_view.hpp"
 
 #include <cstdint>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -24,6 +25,75 @@ std::string rarityName(const repository::Catalog& cat, int rarityId) {
         repository::byId(cat.rarities, cat.rarityIdx, rarityId);
     return rarity ? rarity->name : "?";
 }
+
+// ------------------- [Инвентарь] главного меню ----------------------------
+// Простой текстовый список (diagrams/prompt.txt): всё имущество текущего
+// мира, деньги с валютой мира и произвольные текстовые записи игрока
+// (V7__free_notes). Inline-кнопка одна — «➕ Дописать» (ввод текстовых
+// строк). Старый экран /inventory (надеть/снять) ниже — без изменений.
+
+// Деньги текущего мира: Атанор — рр, прочие миры — сс (+ Легендариум).
+// Дублирует конвенцию CharacterService::worldWallet / views::moneyBlock.
+std::string moneyText(const repository::Catalog& cat,
+                      const model::CharacterSheet& sheet) {
+    const model::Character& ch = sheet.character;
+    if (views::worldName(cat, ch.worldId) == "Атанор")
+        return std::to_string(ch.moneyPp) + " рр";
+    std::string out = std::to_string(ch.moneyCc) + " сс";
+    if (ch.legendariumAmount != 0)
+        out += " · " + std::to_string(ch.legendariumAmount) + " L";
+    return out;
+}
+
+void sendFreeInventory(TgBot::Bot& tg, repository::CharacterDao& dao,
+                       const model::CharacterSheet& sheet,
+                       const repository::Catalog& cat, std::int64_t chatId) {
+    const model::Character& ch = sheet.character;
+    std::ostringstream text;
+    text << "🎒 Инвентарь «" << ch.name << "» ("
+         << views::worldName(cat, ch.worldId) << ")\n";
+    text << "💰 " << moneyText(cat, sheet) << "\n";
+
+    // Надетые вещи — одной строкой по слотам.
+    if (!sheet.equipment.empty()) {
+        text << "Надето: ";
+        bool first = true;
+        for (const auto& [slotId, instanceId] : sheet.equipment) {
+            const model::ItemInstance* item = sheet.findItem(instanceId);
+            if (!first) text << ", ";
+            first = false;
+            text << views::itemName(cat, item ? item->templateId : 0) << " ("
+                 << slotName(cat, slotId) << ")";
+        }
+        text << "\n";
+    }
+
+    // Ненадетые экземпляры, свёрнутые по шаблону (как в блоке вещей листа).
+    text << "Вещи:\n";
+    bool anyItems = false;
+    for (const views::ItemGroup& group : views::groupItems(cat, sheet)) {
+        std::size_t loose = 0;
+        for (const int instanceId : group.instanceIds)
+            if (!sheet.isEquipped(instanceId)) ++loose;
+        if (loose == 0) continue;
+        anyItems = true;
+        text << "  · " << views::itemName(cat, group.templateId);
+        if (loose > 1) text << " ×" << loose;
+        text << "\n";
+    }
+    if (!anyItems) text << "  (нет; выдать: /give)\n";
+
+    // Произвольные записи текущего мира (V7).
+    const std::vector<std::string> notes = dao.freeNotes(ch.id, ch.worldId);
+    text << "Записи: " << notes.size() << "\n";
+    for (const std::string& note : notes) text << "  · " << note << "\n";
+
+    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+    keyboard->inlineKeyboard.push_back({cbButton("iv:note", "➕ Дописать")});
+    tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
+}
+
+// ------------------- Старый экран /inventory ------------------------------
 
 // Короткая причина по статусу проверки (для строки списка). Пустая строка —
 // предмет не экипировка: в списке вещей такие строки не шумят пометками.
@@ -132,7 +202,46 @@ void sendInventory(TgBot::Bot& tg, const repository::Catalog& cat,
 
 }  // namespace
 
-void registerInventory(CommandBus& bus, TgBot::Bot& tg,
+void showInventoryText(TgBot::Bot& tg, repository::CharacterDao& dao,
+                       game::CharacterService& chars,
+                       const repository::Catalog& cat, std::int64_t chatId) {
+    const auto sheet = chars.activeSheet(chatId);
+    if (!sheet) {
+        CommandBus::reply(
+            tg, chatId,
+            "Активный персонаж не выбран. Список: /characters, создание: "
+            "/newchar.");
+        return;
+    }
+    sendFreeInventory(tg, dao, *sheet, cat, chatId);
+}
+
+void handleNoteInput(TgBot::Bot& tg, SessionStore& sessions,
+                     repository::CharacterDao& dao,
+                     game::CharacterService& chars,
+                     const repository::Catalog& cat,
+                     TgBot::Message::Ptr message) {
+    const std::int64_t chatId = message->chat->id;
+    Session& session = sessions.forUser(chatId);
+    session.awaiting = Input::None;
+    const std::string note = message->text.value_or("");
+    if (note.empty()) {
+        CommandBus::reply(tg, chatId, "Пустая строка — ничего не записано.");
+        return;
+    }
+    const auto sheet = chars.activeSheet(chatId);
+    if (!sheet) {
+        CommandBus::reply(tg, chatId,
+                          "Активный персонаж не выбран. Список: /characters.");
+        return;
+    }
+    // Запись привязывается к миру, где персонаж сейчас: инвентарь
+    // каждого мира ведётся отдельно (как вещи, V6__world_portals).
+    dao.addFreeNote(sheet->character.id, sheet->character.worldId, note);
+    CommandBus::reply(tg, chatId, "Записано в инвентарь: «" + note + "»");
+}
+
+void registerInventory(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
                        game::CharacterService& chars,
                        game::EquipmentService& equipment,
                        const repository::Catalog& cat) {
@@ -223,6 +332,19 @@ void registerInventory(CommandBus& bus, TgBot::Bot& tg,
             CommandBus::reply(tg, chatId, "Слот уже пуст.");
         sendInventory(tg, cat, equipment, *sheet, chatId);
     });
+
+    // «➕ Дописать» на экране [Инвентарь]: следующее текстовое сообщение
+    // игрока дописывается строкой (маршрутизация — BotApp,
+    // Input::InventoryNote).
+    bus.callback("iv:note",
+                 [&tg, &sessions](TgBot::CallbackQuery::Ptr query) {
+                     const std::int64_t chatId = CommandBus::chatIdOf(query);
+                     Session& session = sessions.forUser(chatId);
+                     session.awaiting = Input::InventoryNote;
+                     CommandBus::reply(tg, chatId,
+                                       "Напишите строку — она допишется в "
+                                       "инвентарь текущего мира.");
+                 });
 }
 
 }  // namespace bot::inv

@@ -4,6 +4,7 @@
 #include "keyboards.hpp"
 #include "views/catalog_views.hpp"
 #include "views/sheet_view.hpp"
+#include "wiki.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -27,11 +28,18 @@ std::string className(const repository::Catalog& cat,
     return cls ? cls->name : "—";
 }
 
-// Список персонажей игрока с кнопками выбора активного.
-void sendCharacters(TgBot::Bot& tg, repository::CharacterDao& dao,
-                    game::CharacterService& chars,
-                    const repository::Catalog& cat, std::int64_t chatId,
-                    const std::string& displayName) {
+}  // namespace
+
+// ------------------- Публичные экраны (reply-меню) ------------------------
+
+// Список персонажей игрока: выбор активного, удаление (с подтверждением,
+// cdel:/cdgo:) и «Добавить персонажа» — кнопка штатного диалога создания
+// (как /newchar). Публичная точка входа: её же вызывают команда /characters
+// и кнопка «Персонаж» главного меню.
+void showCharacterList(TgBot::Bot& tg, repository::CharacterDao& dao,
+                       game::CharacterService& chars,
+                       const repository::Catalog& cat, std::int64_t chatId,
+                       const std::string& displayName) {
     const int playerId = dao.findOrCreatePlayer(chatId, displayName);
     const std::vector<model::Character> list = chars.charactersOf(playerId);
     const std::optional<model::Player> player = dao.findPlayer(chatId);
@@ -39,9 +47,11 @@ void sendCharacters(TgBot::Bot& tg, repository::CharacterDao& dao,
         player && player->activeCharacterId ? *player->activeCharacterId : 0;
 
     if (list.empty()) {
-        CommandBus::reply(
-            tg, chatId,
-            "Персонажей нет. Создайте первого: /newchar.");
+        auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+        keyboard->inlineKeyboard.push_back(
+            {cbButton("nc:add", "➕ Добавить персонажа")});
+        tg.getApi().sendMessage(chatId, "Персонажей нет.", nullptr, nullptr,
+                                keyboard);
         return;
     }
 
@@ -59,8 +69,13 @@ void sendCharacters(TgBot::Bot& tg, repository::CharacterDao& dao,
                       (active ? "✓ " : "") + ch.name),
              cbButton("cdel:" + std::to_string(ch.id), "🗑")});
     }
+    // Диалог создания — штатный (имя → мир → класс → круги Мага).
+    keyboard->inlineKeyboard.push_back(
+        {cbButton("nc:add", "➕ Добавить персонажа")});
     tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
 }
+
+namespace {
 
 // Мировой выбор: кнопки всех миров из справочника.
 void sendWorlds(TgBot::Bot& tg, const repository::Catalog& cat,
@@ -179,9 +194,12 @@ void createFromDraft(TgBot::Bot& tg, SessionStore& sessions,
         sendCircleChoice(tg, cat, chatId, sheet, 0);
         return;
     }
+    // Создание завершено: персонаж уже активный — сразу его reply-меню.
+    session.screen = Screen::CharacterMenu;
     CommandBus::reply(tg, chatId,
                       "Персонаж «" + sheet.character.name + "» создан.\n" +
-                          views::sheetCard(cat, sheet));
+                          views::sheetCard(cat, sheet),
+                      characterMenuKeyboard());
 }
 
 // Экран заклинаний: полный список по мирам с кругом, стихиями и ценой в
@@ -318,6 +336,132 @@ void sendSkillCard(TgBot::Bot& tg, game::CharacterService& chars,
 
 }  // namespace
 
+// ------------------- Разделы reply-меню активного персонажа ----------------
+// (diagrams/prompt.txt): вызываются из текстового обработчика BotApp по
+// кнопкам reply-клавиатуры.
+
+// [Навыки]: сводка по формату ТЗ (шапка умеет уровень/совершенствование,
+// группы оглавлены талантом класса). Reply-клавиатура меняется на
+// [Обучение]/[Назад].
+void showSkillsSummary(TgBot::Bot& tg, SessionStore& sessions,
+                       game::CharacterService& chars,
+                       const repository::Catalog& cat, std::int64_t chatId) {
+    const auto sheet = chars.activeSheet(chatId);
+    if (!sheet) {
+        CommandBus::reply(tg, chatId,
+                          "Активный персонаж не выбран. Список: /characters.");
+        return;
+    }
+    Session& session = sessions.forUser(chatId);
+    session.screen = Screen::SkillsMenu;
+    const game::SkillFamilies families(cat);
+    tg.getApi().sendMessage(chatId, views::skillsSummary(cat, *sheet, families),
+                            nullptr, nullptr, skillsMenuKeyboard());
+}
+
+// [Заклинания]: простой список изученных заклинаний, кнопка на каждое
+// открывает описание из справочника (desc:spells:<id>).
+void showSpellsList(TgBot::Bot& tg, game::CharacterService& chars,
+                    const repository::Catalog& cat, std::int64_t chatId) {
+    const auto sheet = chars.activeSheet(chatId);
+    if (!sheet) {
+        CommandBus::reply(tg, chatId,
+                          "Активный персонаж не выбран. Список: /characters.");
+        return;
+    }
+    std::ostringstream text;
+    text << "✨ Заклинания «" << sheet->character.name
+         << "»: " << sheet->spellIds.size() << "\n";
+    if (sheet->spellIds.empty()) text << "Список пуст. Обучение — /train.";
+    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+    std::vector<TgBot::InlineKeyboardButton::Ptr> row;
+    for (const int id : sheet->spellIds) {
+        const model::Spell* spell =
+            repository::byId(cat.spells, cat.spellIdx, id);
+        text << "· " << (spell ? spell->name : std::string("?")) << "\n";
+        row.push_back(cbButton("desc:spells:" + std::to_string(id),
+                               spell ? spell->name : std::string("?")));
+        if (row.size() == 2) {
+            keyboard->inlineKeyboard.push_back(row);
+            row.clear();
+        }
+    }
+    if (!row.empty()) keyboard->inlineKeyboard.push_back(row);
+    tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
+}
+
+// [Экипировка]: что надето, по слотам; кнопка на предмет — описание из
+// справочника (desc:items:<templateId>).
+void showEquipmentList(TgBot::Bot& tg, game::CharacterService& chars,
+                       const repository::Catalog& cat, std::int64_t chatId) {
+    const auto sheet = chars.activeSheet(chatId);
+    if (!sheet) {
+        CommandBus::reply(tg, chatId,
+                          "Активный персонаж не выбран. Список: /characters.");
+        return;
+    }
+    std::ostringstream text;
+    text << "🎒 Экипировка «" << sheet->character.name << "»\n";
+    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+    if (sheet->equipment.empty()) {
+        text << "Ничего не надето. Надеть — /inventory или /give.";
+    } else {
+        for (const auto& [slotId, instanceId] : sheet->equipment) {
+            const model::ItemInstance* item = sheet->findItem(instanceId);
+            const model::ItemTemplate* tpl =
+                item ? repository::byId(cat.items, cat.itemIdx,
+                                        item->templateId)
+                     : nullptr;
+            const model::EquipmentSlot* slot = repository::byId(
+                cat.equipmentSlots, cat.equipmentSlotIdx, slotId);
+            text << (slot ? slot->name : std::string("?")) << ": "
+                 << (tpl ? tpl->name : std::string("?")) << "\n";
+            if (tpl)
+                keyboard->inlineKeyboard.push_back(
+                    {cbButton("desc:items:" + std::to_string(tpl->id),
+                              tpl->name)});
+        }
+    }
+    tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
+}
+
+// [Артефакты]: все артефакты персонажа текущего мира (у надетых — слот);
+// кнопка на артефакт — описание из справочника (desc:artifacts:<id>).
+void showArtifactsList(TgBot::Bot& tg, game::CharacterService& chars,
+                       const repository::Catalog& cat, std::int64_t chatId) {
+    const auto sheet = chars.activeSheet(chatId);
+    if (!sheet) {
+        CommandBus::reply(tg, chatId,
+                          "Активный персонаж не выбран. Список: /characters.");
+        return;
+    }
+    std::map<int, int> wornByArtifact;  // artifact_id -> слот
+    for (const auto& [slotId, artifactId] : sheet->artifactSlots)
+        wornByArtifact[artifactId] = slotId;
+
+    std::ostringstream text;
+    text << "💎 Артефакты «" << sheet->character.name
+         << "»: " << sheet->artifactIds.size() << "\n";
+    if (sheet->artifactIds.empty()) text << "Список пуст. Выдача: /artifacts.";
+    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+    for (const int id : sheet->artifactIds) {
+        const model::Artifact* artifact =
+            repository::byId(cat.artifacts, cat.artifactIdx, id);
+        const std::string name = artifact ? artifact->name : std::string("?");
+        text << "· " << name;
+        if (const auto worn = wornByArtifact.find(id);
+            worn != wornByArtifact.end()) {
+            const model::ArtifactSlot* slot = repository::byId(
+                cat.artifactSlots, cat.artifactSlotIdx, worn->second);
+            text << " (" << (slot ? slot->name : std::string("?")) << ")";
+        }
+        text << "\n";
+        keyboard->inlineKeyboard.push_back(
+            {cbButton("desc:artifacts:" + std::to_string(id), name)});
+    }
+    tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
+}
+
 // Лист персонажа с кнопками разделов — единая точка отрисовки для
 // /character и возврата из вложенных экранов (sh:sheet). Структура повторяет
 // учёт геймсмастера: короткие блоки на экране, полные списки — за кнопками.
@@ -362,8 +506,8 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
                        const repository::Catalog& cat) {
     bus.command("characters",
                 [&tg, &chars, &dao, &cat](TgBot::Message::Ptr message) {
-                    sendCharacters(tg, dao, chars, cat, message->chat->id,
-                                   displayNameOf(message));
+                    showCharacterList(tg, dao, chars, cat, message->chat->id,
+                                      displayNameOf(message));
                 });
 
     bus.command("newchar", [&tg, &sessions](TgBot::Message::Ptr message) {
@@ -442,9 +586,14 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
                               "Персонаж не найден (устаревшая кнопка?).");
             return;
         }
+        // Активный персонаж выбран — показывается reply-меню разделов
+        // персонажа (по ТЗ): Навыки/Заклинания/Экипировка/Артефакты/Назад.
+        Session& session = sessions.forUser(chatId);
+        session.screen = Screen::CharacterMenu;
         CommandBus::reply(tg, chatId,
                           "Активный персонаж: «" + sheet->character.name +
-                              "».\n" + views::sheetCard(cat, *sheet));
+                              "».\n" + views::sheetCard(cat, *sheet),
+                          characterMenuKeyboard());
     });
 
     // Удаление персонажа: запрос → подтверждение → удаление. Префиксы
@@ -480,7 +629,7 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
     });
 
     // Подтверждение удаления: проверка владельца — в CharacterService.
-    bus.callback("cdgo:", [&tg, &dao, &chars,
+    bus.callback("cdgo:", [&tg, &sessions, &dao, &chars,
                            &cat](TgBot::CallbackQuery::Ptr query) {
         const std::int64_t chatId = CommandBus::chatIdOf(query);
         const std::string& data = query->data.value_or("");
@@ -497,9 +646,11 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
         CommandBus::reply(tg, chatId,
                           "Персонаж «" +
                               (ch ? ch->name : std::string("?")) +
-                              "» удалён.");
+                              "» удалён.", mainMenuKeyboard());
+        // Меню сбрасываем в главное: активный персонаж мог быть удалён.
+        sessions.forUser(chatId).screen = Screen::Main;
         // Свежий список — чтобы пользователь сразу видел результат.
-        sendCharacters(tg, dao, chars, cat, chatId, "");
+        showCharacterList(tg, dao, chars, cat, chatId, "");
     });
 
     // Шаг диалога: мир → класс.
@@ -561,10 +712,35 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
             return;
         }
         session.newCharCircles = 0;  // диалог создания завершён
+        Session& menu = sessions.forUser(chatId);
+        menu.screen = Screen::CharacterMenu;
         CommandBus::reply(tg, chatId,
                           "Начальные круги выбраны — персонаж «" +
                               sheet->character.name + "» готов.\n" +
-                              views::sheetCard(cat, *sheet));
+                              views::sheetCard(cat, *sheet),
+                          characterMenuKeyboard());
+    });
+
+    // Кнопка «➕ Добавить персонажа» из списка персонажей: тот же диалог,
+    // что по /newchar (имя → мир → класс → круги Мага).
+    bus.callback("nc:add", [&tg, &sessions](TgBot::CallbackQuery::Ptr query) {
+        const std::int64_t chatId = CommandBus::chatIdOf(query);
+        Session& session = sessions.forUser(chatId);
+        session.awaiting = Input::CharName;
+        CommandBus::reply(tg, chatId, "Введите имя нового персонажа:");
+    });
+
+    // Кнопки описаний на разделах персонажа: карточка справочника по коду
+    // категории ("items"/"spells"/"artifacts") и id записи.
+    bus.callback("desc:", [&tg, &cat](TgBot::CallbackQuery::Ptr query) {
+        const std::string& data = query->data.value_or("");
+        // "desc:<code>:<id>" — код после первого ':' (5 символов), id после
+        // второго.
+        const std::size_t second = data.find(':', 5);
+        if (second == std::string::npos) return;
+        wiki::sendEntityCard(tg, cat, CommandBus::chatIdOf(query),
+                             data.substr(5, second - 5),
+                             std::stoi(data.substr(second + 1)));
     });
 }
 

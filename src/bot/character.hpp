@@ -33,4 +33,27 @@ void handleNameInput(TgBot::Bot& tg, SessionStore& sessions,
 void sendSheet(TgBot::Bot& tg, game::CharacterService& chars,
                const repository::Catalog& cat, std::int64_t chatId);
 
+// Список персонажей с выбором активного, удалением и inline-кнопкой
+// «➕ Добавить персонажа» (штатный диалог создания). Публичная точка входа:
+// команда /characters и кнопка «Персонаж» главного меню.
+void showCharacterList(TgBot::Bot& tg, repository::CharacterDao& dao,
+                       game::CharacterService& chars,
+                       const repository::Catalog& cat, std::int64_t chatId,
+                       const std::string& displayName);
+
+// --- Экраны reply-меню активного персонажа (diagrams/prompt.txt) ---------
+// Нажатия кнопок [Навыки] [Заклинания] [Экипировка] [Артефакты] в
+// reply-меню; вызываются из текстового обработчика BotApp. Экран «Навыки»
+// дополнительно переключает reply-клавиатуру на [Обучение]/[Назад]
+// (Session::Screen::SkillsMenu).
+void showSkillsSummary(TgBot::Bot& tg, SessionStore& sessions,
+                       game::CharacterService& chars,
+                       const repository::Catalog& cat, std::int64_t chatId);
+void showSpellsList(TgBot::Bot& tg, game::CharacterService& chars,
+                    const repository::Catalog& cat, std::int64_t chatId);
+void showEquipmentList(TgBot::Bot& tg, game::CharacterService& chars,
+                       const repository::Catalog& cat, std::int64_t chatId);
+void showArtifactsList(TgBot::Bot& tg, game::CharacterService& chars,
+                       const repository::Catalog& cat, std::int64_t chatId);
+
 }  // namespace bot::chars

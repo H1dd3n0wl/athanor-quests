@@ -3,6 +3,7 @@
 #include "ClassRules.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <sstream>
 
@@ -454,6 +455,147 @@ std::string skillLadder(const model::CharacterSheet& sheet,
         out += sheet.hasSkill(member) ? " ✓" : " ✗";
     }
     return out;
+}
+
+namespace {
+
+// Экран «Навыки»: id типа навыка по имени справочника
+// («Фундаментальный»/«Основной»/«Дополнительный»); 0 — тип не найден.
+int skillTypeIdByName(const repository::Catalog& cat, const char* name) {
+    for (const model::SkillType& type : cat.skillTypes)
+        if (type.name == name) return type.id;
+    return 0;
+}
+
+// Первое число в названии навыка после фиксированной основы
+// («Архимагия 3-его уровня» → «Архимагия 3»). Само название старой ступени
+// в ТЗ сворачивается до числа, как у высоких ступеней.
+std::string archmagicLabel(const std::string& name) {
+    const std::size_t digits = name.find_first_of("0123456789");
+    if (digits == std::string::npos) return name;
+    std::size_t end = digits;
+    while (end < name.size() &&
+           (std::isdigit(static_cast<unsigned char>(name[end]))))
+        ++end;
+    return name.substr(0, digits) + " " + name.substr(digits, end - digits);
+}
+
+std::string skillNameOf(const repository::Catalog& cat, int id) {
+    const model::Skill* skill =
+        repository::byId(cat.skills, cat.skillIdx, id);
+    return skill ? skill->name : std::string("?");
+}
+
+// Группа навыков одной ветки класса на экране «Навыки».
+struct SummaryBranch {
+    std::string talent;      // шапка группы — высшая ступень таланта
+    std::vector<int> athanor;   // атанорские основные
+    std::vector<int> ancient;   // псевдонорские основные той же ветки
+    std::vector<int> extra;     // дополнительные (кроме Архимагии)
+    std::string archmagic;      // «Архимагия N» — рядом с талантом Мага
+};
+
+}  // namespace
+
+std::string skillsSummary(const repository::Catalog& cat,
+                          const model::CharacterSheet& sheet,
+                          const game::SkillFamilies& families) {
+    const model::Character& ch = sheet.character;
+    const std::optional<int> native = ch.classId;
+
+    // Свёрнутый список ступеней; порядок в группе — по id (порядок
+    // справочника, он же порядок изучения в листе).
+    std::vector<int> shown = families.collapse(sheet);
+    std::sort(shown.begin(), shown.end());
+
+    const int fundamentalType = skillTypeIdByName(cat, "Фундаментальный");
+    const int additionalType = skillTypeIdByName(cat, "Дополнительный");
+    const model::World* pseudonor = pseudonorWorld(cat);
+
+    std::map<int, SummaryBranch> branches;  // id класса -> группа
+    std::vector<int> ancientWorldless;      // «Древнее мастерство 1–5» и т.п.
+    std::vector<int> other;                 // навыки без классовой ветки
+    for (const int id : shown) {
+        const model::Skill* skill =
+            repository::byId(cat.skills, cat.skillIdx, id);
+        if (!skill) continue;
+        // Древние навыки без ветки — отдельная группа «Псевдонор».
+        if (pseudonor && skill->worldId == pseudonor->id && !skill->classId) {
+            ancientWorldless.push_back(id);
+            continue;
+        }
+        if (!skill->classId) {
+            other.push_back(id);
+            continue;
+        }
+        SummaryBranch& branch = branches[*skill->classId];
+        if (additionalType && skill->typeId == additionalType) {
+            // Исключение ТЗ: Архимагия выводится рядом с талантом мага.
+            if (skill->name.rfind("Архимагия", 0) == 0)
+                branch.archmagic = archmagicLabel(skill->name);
+            else
+                branch.extra.push_back(id);
+        } else if (fundamentalType && skill->typeId == fundamentalType) {
+            if (branch.talent.empty()) branch.talent = skill->name;
+        } else if (pseudonor && skill->worldId == pseudonor->id) {
+            branch.ancient.push_back(id);
+        } else {
+            branch.athanor.push_back(id);
+        }
+    }
+
+    // Порядок групп: родная ветка, затем прочие по возрастанию id класса.
+    std::vector<int> order;
+    order.reserve(branches.size());
+    for (const auto& [classId, branch] : branches) order.push_back(classId);
+    std::sort(order.begin(), order.end(), [&native](int a, int b) {
+        if (native) {
+            const bool na = a == *native, nb = b == *native;
+            if (na != nb) return na;
+        }
+        return a < b;
+    });
+
+    auto names = [&cat](const std::vector<int>& ids) {
+        std::string out;
+        for (const int id : ids) {
+            if (!out.empty()) out += ", ";
+            out += skillNameOf(cat, id);
+        }
+        return out;
+    };
+
+    std::ostringstream out;
+    out << ch.name << "(" << ch.level << "/"
+        << game::ClassRules::perfectionLevel(sheet, cat) << ") · "
+        << className(cat, ch.classId) << " · "
+        << worldName(cat, ch.worldId) << "\n";
+
+    bool printed = false;
+    for (const int classId : order) {
+        const SummaryBranch& branch = branches.at(classId);
+        printed = true;
+        // Шапка — талантом; если талант не изучен, группа оглавлена
+        // названием класса.
+        out << (branch.talent.empty() ? className(cat, classId)
+                                      : branch.talent);
+        if (!branch.archmagic.empty()) out << " + " << branch.archmagic;
+        out << "\n";
+        if (!branch.athanor.empty()) out << names(branch.athanor) << "\n";
+        if (!branch.ancient.empty()) out << names(branch.ancient) << "\n";
+        if (!branch.extra.empty())
+            out << "Доп навыки: " << names(branch.extra) << "\n";
+    }
+    if (!ancientWorldless.empty()) {
+        printed = true;
+        out << "Псевдонор\n" << names(ancientWorldless) << "\n";
+    }
+    if (!other.empty()) {
+        printed = true;
+        out << "Прочее\n" << names(other) << "\n";
+    }
+    if (!printed) out << "Навыки: —\n";
+    return out.str();
 }
 
 std::string skillCard(const repository::Catalog& cat,

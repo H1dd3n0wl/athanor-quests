@@ -20,11 +20,20 @@ namespace bot {
 
 namespace {
 
-// Тексты кнопок главного меню (дубль в keyboards.hpp — там разметка,
+// Тексты кнопок reply-меню (дубль в keyboards.hpp — там разметка,
 // здесь — обработка нажатий).
-constexpr const char* kMenuWiki = "Справочник";
 constexpr const char* kMenuCharacter = "Персонаж";
 constexpr const char* kMenuInventory = "Инвентарь";
+constexpr const char* kMenuWiki = "Справочник";
+constexpr const char* kMenuTravel = "Путешествие";
+// Reply-меню активного персонажа.
+constexpr const char* kMenuSkills = "Навыки";
+constexpr const char* kMenuSpells = "Заклинания";
+constexpr const char* kMenuEquipment = "Экипировка";
+constexpr const char* kMenuArtifacts = "Артефакты";
+// Экран навыков.
+constexpr const char* kMenuTraining = "Обучение";
+constexpr const char* kMenuBack = "Назад";
 
 }  // namespace
 
@@ -77,7 +86,7 @@ BotApp::BotApp(const app::Config& cfg)
     chars::registerCharacter(bus_, tg_, sessions_, characters_, dao_, cat_);
     train::registerTraining(bus_, tg_, sessions_, characters_, training_, cat_);
     assets::registerAssets(bus_, tg_, characters_, cat_);
-    inv::registerInventory(bus_, tg_, characters_, equipment_, cat_);
+    inv::registerInventory(bus_, tg_, sessions_, characters_, equipment_, cat_);
     af::registerArtifacts(bus_, tg_, characters_, artifacts_, cat_);
     tp::registerPortals(bus_, tg_, characters_, travel_, cat_);
 }
@@ -140,8 +149,9 @@ void BotApp::registerHandlers() {
             "(имущество остаётся).");
     });
 
-    // Текст без команды: либо кнопка главного меню (установка раздела +
-    // подсказка команд), либо ответ-заглушка.
+    // Текст без команды: кнопка текущего reply-меню (маршрутизация по
+    // Session::screen: главное → меню персонажа → экран навыков), ответ на
+    // «ожидание ввода» или ответ-заглушка.
     bus_.onText([this](TgBot::Message::Ptr message) {
         Session& session = sessions_.forUser(message->chat->id);
         if (session.awaiting == Input::SearchQuery) {
@@ -157,29 +167,79 @@ void BotApp::registerHandlers() {
             train::handleTrainQueryInput(tg_, sessions_, cat_, message);
             return;
         }
+        if (session.awaiting == Input::InventoryNote) {
+            inv::handleNoteInput(tg_, sessions_, dao_, characters_, cat_,
+                                 message);
+            return;
+        }
         if (session.awaiting != Input::None) {
             CommandBus::reply(tg_, message->chat->id,
                               "Ожидание ввода ещё не подключено.");
             return;
         }
-        if (message->text == kMenuWiki) {
-            session.screen = Screen::Wiki;
-            CommandBus::reply(tg_, message->chat->id,
-                              "Справочник: /search — умный поиск, "
-                              "или команда-ярлык (см. /help).");
-        } else if (message->text == kMenuCharacter) {
-            session.screen = Screen::Character;
-            CommandBus::reply(tg_, message->chat->id,
-                              "Персонаж: /characters — список, "
-                              "/character — лист активного.");
-        } else if (message->text == kMenuInventory) {
-            session.screen = Screen::Inventory;
-            CommandBus::reply(tg_, message->chat->id,
-                              "Инвентарь: /inventory — содержимое, "
-                              "/artifacts — артефакты.");
+
+        const std::int64_t chatId = message->chat->id;
+        const std::string text = message->text.value_or("");
+
+        // --- Reply-меню активного персонажа (Screen::CharacterMenu) -----
+        if (session.screen == Screen::CharacterMenu) {
+            if (text == kMenuSkills) {
+                // Сводка по навыкам; reply-меню меняется на
+                // [Обучение]/[Назад] (Screen::SkillsMenu).
+                chars::showSkillsSummary(tg_, sessions_, characters_, cat_,
+                                         chatId);
+                return;
+            }
+            if (text == kMenuSpells) {
+                chars::showSpellsList(tg_, characters_, cat_, chatId);
+                return;
+            }
+            if (text == kMenuEquipment) {
+                chars::showEquipmentList(tg_, characters_, cat_, chatId);
+                return;
+            }
+            if (text == kMenuArtifacts) {
+                chars::showArtifactsList(tg_, characters_, cat_, chatId);
+                return;
+            }
+            if (text == kMenuBack) {
+                session.screen = Screen::Main;
+                CommandBus::reply(tg_, chatId, "Главное меню.",
+                                  mainMenuKeyboard());
+                return;
+            }
+        }
+
+        // --- Экран навыков (Screen::SkillsMenu) --------------------------
+        if (session.screen == Screen::SkillsMenu) {
+            if (text == kMenuTraining) {
+                // Общий поток обучения — как /train (ожидание названия).
+                train::startTraining(tg_, sessions_, chatId);
+                return;
+            }
+            if (text == kMenuBack) {
+                // Возврат в предыдущее меню — меню персонажа.
+                session.screen = Screen::CharacterMenu;
+                CommandBus::reply(tg_, chatId, "Меню персонажа.",
+                                  characterMenuKeyboard());
+                return;
+            }
+        }
+
+        // --- Главное reply-меню ------------------------------------------
+        if (text == kMenuWiki) {
+            CommandBus::reply(tg_, chatId,
+                              "Справочник: /search — умный поиск по всем "
+                              "разделам, или команда-ярлык (см. /help).");
+        } else if (text == kMenuCharacter) {
+            chars::showCharacterList(tg_, dao_, characters_, cat_, chatId,
+                                     "");
+        } else if (text == kMenuInventory) {
+            inv::showInventoryText(tg_, dao_, characters_, cat_, chatId);
+        } else if (text == kMenuTravel) {
+            tp::showPortalList(tg_, characters_, travel_, cat_, chatId);
         } else {
-            CommandBus::reply(tg_, message->chat->id,
-                              "Не понял команду. Нажмите /help.");
+            CommandBus::reply(tg_, chatId, "Не понял команду. Нажмите /help.");
         }
     });
 }
