@@ -20,13 +20,18 @@ add_subdirectory(app)
 # рабочее соглашение для относительных путей в tables_config.json).
 add_subdirectory(bot ${CMAKE_CURRENT_BINARY_DIR}/botlib)
 
-# pqxx напрямую к боту/демо не подключаем — он приходит транзитивно через repo.
+# Симулятор нажатий кнопок (src/sim_main.cpp): временная БД, фейковый
+# Telegram, весь сценарий чата — см. database/simulate_bot.sh
+add_executable(sim sim_main.cpp)
+target_include_directories(sim PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
 target_link_libraries(bot PRIVATE botlib repo model game app)
 target_link_libraries(demo PRIVATE repo model game app)
+target_link_libraries(sim PRIVATE botlib repo model game app)
 # prepare — только файлы (парсеры из repo), БД и игровые сервисы не нужны.
 target_link_libraries(prepare PRIVATE repo model)
 
-foreach(tgt bot demo prepare)
+foreach(tgt bot demo sim prepare)
     target_compile_definitions(${tgt} PRIVATE
         ATHANOR_CONFIG_PATH="${AQ_TABLES_CONFIG}")
     athanor_target_defaults(${tgt})

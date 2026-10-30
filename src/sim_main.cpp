@@ -1,0 +1,413 @@
+#include "Config.hpp"
+#include "ArtifactService.hpp"
+#include "CharacterService.hpp"
+#include "CommandBus.hpp"
+#include "EquipmentService.hpp"
+#include "SessionStore.hpp"
+#include "TrainingService.hpp"
+#include "TravelService.hpp"
+#include "artifacts.hpp"
+#include "assets.hpp"
+#include "character.hpp"
+#include "init_db.hpp"
+#include "inventory.hpp"
+#include "keyboards.hpp"
+#include "portals.hpp"
+#include "text_router.hpp"
+#include "training.hpp"
+#include "utils/logger.hpp"
+#include "wiki.hpp"
+
+#include <pqxx/pqxx>
+#include <tgbot/tgbot.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <iostream>
+#include <nlohmann/json.hpp>
+#include <optional>
+#include <span>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace {
+
+// ------------------------------------------------------------------------------
+// Фейковый Telegram: вместо HTTP-запросов к api.telegram.org протоколирует
+// отправленное в журнал и отвечает боту валидным JSON. Бот не отличает
+// ответ от настоящего, исключения и клавиатуры проверяются без токена и сети.
+// ------------------------------------------------------------------------------
+struct Reply {
+    std::string method;  // sendMessage / answerCallbackQuery / …
+    std::string text;    // поле «text» (пусто для прочих методов)
+    std::string markup;  // поле «reply_markup» (JSON-строка)
+};
+
+class FakeTelegram final : public TgBot::HttpClient {
+public:
+    std::string makeRequest(const std::string& url,
+                            std::span<const TgBot::HttpFormField> fields)
+        const override {
+        // Путь «.../bot<token>/<method>» — метод после последнего «/».
+        const std::string method = url.substr(url.find_last_of('/') + 1);
+        Reply reply;
+        reply.method = method;
+        for (const TgBot::HttpFormField& field : fields) {
+            const std::string* value =
+                std::get_if<std::string>(&field.value);
+            if (value == nullptr) continue;
+            if (field.name == "text") reply.text = *value;
+            if (field.name == "reply_markup") reply.markup = *value;
+        }
+        log_.push_back(std::move(reply));
+        return responseFor(method);
+    }
+
+    const std::vector<Reply>& log() const { return log_; }
+
+private:
+    // mutable: makeRequest() const обязан писать журнал.
+    mutable std::vector<Reply> log_;
+
+    // Минимально валидные ответы: Api::sendRequest ждёт {"ok":true,"result":…},
+    // при отказе (ok=false) бросает TgException.
+    static std::string responseFor(const std::string& method) {
+        if (method == "answerCallbackQuery")
+            return R"({"ok":true,"result":true})";
+        if (method.rfind("send", 0) == 0 ||
+            method == "editMessageText" ||
+            method == "editMessageReplyMarkup") {
+            static int id = 0;
+            nlohmann::json result = {{"message_id", ++id},
+                                     {"date", 1735689600},
+                                     {"text", ""},
+                                     {"chat", {{"id", 1},
+                                               {"type", "private"}}}};
+            return nlohmann::json({{"ok", true}, {"result", result}}).dump();
+        }
+        return R"({"ok":true,"result":true})";
+    }
+};
+
+// ------------------------------------------------------------------------------
+// Простая проверочная обвязка
+// ------------------------------------------------------------------------------
+int failures = 0;
+
+void check(bool ok, const std::string& name) {
+    std::cout << (ok ? "  ✓ " : "  ✗ ") << name << "\n";
+    if (!ok) ++failures;
+}
+
+using Callbacks = std::vector<std::string>;  // callback_data кнопок экрана
+using KbTexts = std::vector<std::string>;    // тексты кнопок reply-клавиатуры
+
+// Первая (последняя по журналу отправки) inline-клавиатура: callback_data всех
+// её кнопок. Листаем журнал с конца — важно после нескольких sendMessage.
+Callbacks inlineCallbacksOf(const FakeTelegram& tg) {
+    Callbacks out;
+    for (auto it = tg.log().rbegin(); it != tg.log().rend(); ++it) {
+        if (it->markup.empty()) continue;
+        const nlohmann::json markup = nlohmann::json::parse(it->markup);
+        const auto kb = markup.find("inline_keyboard");
+        if (kb == markup.end()) continue;
+        for (const auto& row : *kb)
+            for (const auto& button : row)
+                if (const auto data = button.find("callback_data");
+                    data != button.end())
+                    out.push_back(*data);
+        if (out.empty()) continue;
+        return out;  // первый экран с кнопками — последний по отправке
+    }
+    return out;
+}
+
+// Тексты кнопок первой (последней по отправке) reply-клавиатуры.
+KbTexts replyKeyboardOf(const FakeTelegram& tg) {
+    for (auto it = tg.log().rbegin(); it != tg.log().rend(); ++it) {
+        if (it->markup.empty()) continue;
+        const nlohmann::json markup = nlohmann::json::parse(it->markup);
+        const auto kb = markup.find("keyboard");
+        if (kb == markup.end()) continue;
+        KbTexts up;
+        for (const auto& row : *kb)
+            for (const auto& button : row)
+                if (const auto text = button.find("text");
+                    text != button.end())
+                    up.push_back(*text);
+        if (up.empty()) continue;
+        return up;
+    }
+    return {};
+}
+
+// Текст последнего отправленного сообщения.
+std::optional<std::string> lastText(const FakeTelegram& tg) {
+    for (auto it = tg.log().rbegin(); it != tg.log().rend(); ++it)
+        if (!it->text.empty()) return it->text;
+    return std::nullopt;
+}
+
+bool lastTextContains(const FakeTelegram& tg, const std::string& part) {
+    const std::optional<std::string> text = lastText(tg);
+    return text && text->find(part) != std::string::npos;
+}
+
+// Первое callback_data с данным префиксом на последнем экране кнопок.
+std::optional<std::string> firstButton(const FakeTelegram& tg,
+                                       const std::string& prefix) {
+    for (const std::string& data : inlineCallbacksOf(tg))
+        if (data.rfind(prefix, 0) == 0) return data;
+    return std::nullopt;
+}
+
+}  // namespace
+
+// ------------------------------------------------------------------------------
+// Сценарий: полный цикл нажатий — успех, старые кнопки, рестарт бота.
+// ------------------------------------------------------------------------------
+int main() {
+    app::Config cfg = app::configFromEnv();
+    requireDataLayout();
+
+    pqxx::connection conn = connect_or_throw(cfg.pgDsn);
+    bool schema_present = false;
+    {
+        pqxx::nontransaction tx(conn);
+        schema_present =
+            tx.exec("SELECT to_regclass('public.world') IS NOT NULL")[0][0]
+                .as<bool>();
+    }
+    if (!schema_present)
+        apply_migration(conn, cfg.migrationsDir + "/V1__initial_schema.sql");
+    apply_migration(conn, cfg.migrationsDir + "/V2__game_state.sql");
+    apply_migration(conn, cfg.migrationsDir + "/V3__character_ext.sql");
+    apply_migration(conn, cfg.migrationsDir + "/V4__skill_training.sql");
+    apply_migration(conn, cfg.migrationsDir + "/V5__item_equipment.sql");
+    apply_migration(conn, cfg.migrationsDir + "/V6__world_portals.sql");
+    apply_migration(conn, cfg.migrationsDir + "/V7__free_notes.sql");
+    load_prepared_data(conn, ATHANOR_CONFIG_PATH);
+    const repository::Catalog cat = repository::loadCatalog(conn);
+
+    FakeTelegram fake;
+    TgBot::Bot tg("SIM", fake);
+    repository::CharacterDao dao(conn);
+    game::CharacterService chars(dao, cat);
+    game::TrainingService training(dao, cat);
+    game::EquipmentService equipment(dao, cat);
+    game::ArtifactService artifacts(dao, cat);
+    game::TravelService travel(dao, cat, chars);
+    bot::SessionStore sessions;
+
+    // Wiring ровно как в BotApp.cpp: общая шина и общий маршрутизатор текста.
+    bot::CommandBus bus(tg);
+    bot::wiki::registerWiki(bus, tg, sessions, cat);
+    bot::wiki::registerAliases(bus, tg, sessions, cat);
+    bot::chars::registerCharacter(bus, tg, sessions, chars, dao, cat);
+    bot::train::registerTraining(bus, tg, sessions, chars, training, cat);
+    bot::assets::registerAssets(bus, tg, chars, cat);
+    bot::inv::registerInventory(bus, tg, sessions, chars, equipment, cat);
+    bot::af::registerArtifacts(bus, tg, chars, artifacts, cat);
+    bot::tp::registerPortals(bus, tg, chars, travel, cat);
+    bus.command("start", [&tg, &sessions](TgBot::Message::Ptr message) {
+        bot::Session& session = sessions.forUser(message->chat->id);
+        session.screen = bot::Screen::Main;
+        session.awaiting = bot::Input::None;
+        tg.getApi().sendMessage(
+            message->chat->id,
+            "АтанорКвесты: симуляция, главное меню.\n"
+            "Разделы — кнопками ниже, справочные команды: /help.",
+            nullptr, nullptr, bot::mainMenuKeyboard());
+    });
+    bus.onText([&](TgBot::Message::Ptr message) {
+        bot::handleMenuText(tg, sessions, chars, travel, dao, cat, message);
+    });
+
+    const std::int64_t chatId = 1;
+    auto press = [&](const std::string& data) {
+        static int qid = 0;
+        TgBot::Message::Ptr message = std::make_shared<TgBot::Message>();
+        message->chat = std::make_shared<TgBot::Chat>();
+        message->chat->id = chatId;
+        auto wrapped = std::make_shared<TgBot::MaybeInaccessibleMessage>();
+        wrapped->value = message;
+
+        TgBot::CallbackQuery::Ptr query = std::make_shared<TgBot::CallbackQuery>();
+        query->id = "q" + std::to_string(++qid);
+        query->from = std::make_shared<TgBot::User>();
+        query->from->id = chatId;
+        query->message = wrapped;
+        query->data = data;
+        bus.fireCallback(query);
+    };
+    auto type = [&](const std::string& text) {
+        TgBot::Message::Ptr message = std::make_shared<TgBot::Message>();
+        message->chat = std::make_shared<TgBot::Chat>();
+        message->chat->id = chatId;
+        message->from = std::make_shared<TgBot::User>();
+        message->from->id = chatId;
+        message->from->firstName = "Симулятор";
+        message->text = text;
+        bus.fireText(message);
+    };
+    // Персонажей игрока chatId в БД.
+    auto charsInDb = [&]() {
+        pqxx::nontransaction tx(conn);
+        return tx.exec(
+                   "SELECT count(*) FROM character WHERE player_id = "
+                   "(SELECT id FROM player WHERE telegram_id = $1)",
+                   pqxx::params(chatId))[0][0].as<int>();
+    };
+
+    // ----------------- Этап A: полный сценарий создания -------------------
+    std::cout << "== Этап A: создание персонажа ==\n";
+    type("/start");
+    type("Персонаж");
+    check(lastTextContains(fake, "Персонажей нет"),
+          "пустой список персонажей");
+    check(firstButton(fake, "nc:add").has_value(),
+          "кнопка «Добавить персонажа»");
+
+    press("nc:add");
+    check(lastTextContains(fake, "Введите имя"), "ожидание имени");
+
+    type("Сим-Персонаж");
+    const std::optional<std::string> worldButton = firstButton(fake, "nc:world:");
+    check(worldButton.has_value(), "экран выбора мира");
+    press(*worldButton);
+
+    const std::optional<std::string> classButton = firstButton(fake, "nc:class:");
+    check(classButton.has_value(), "экран выбора класса");
+    press(*classButton);
+
+    check(lastTextContains(fake, "создан"),
+          "персонаж создан (круг Мага после класса)");
+    {
+        const auto kb = replyKeyboardOf(fake);
+        check(std::find(kb.begin(), kb.end(), std::string("Назад")) != kb.end(),
+              "reply-меню персонажа (Навыки…Назад)");
+    }
+    check(charsInDb() == 1, "в БД ровно один персонаж");
+
+    // ----------------- Этап B: старые кнопки без рестарта -----------------
+    std::cout << "== Этап B: устаревшие кнопки создания ==\n";
+    // Та же кнопка класса: диалог закрыт — никакого второго персонажа.
+    press(*classButton);
+    check(lastTextContains(fake, "Диалог создания завершён"),
+          "nc:class: после создания — отказ с пояснением");
+    check(charsInDb() == 1, "второй персонаж не создан");
+
+    press(*worldButton);
+    check(lastTextContains(fake, "Диалог создания завершён"),
+          "nc:world: после создания — отказ");
+
+    press("nc:circle:1");
+    check(lastTextContains(fake, "Выбор начального круга уже завершён"),
+          "nc:circle: устаревшая кнопка безопасна");
+
+    // ----------------- Этап C: навигация и инвентарь -----------------------
+    std::cout << "== Этап C: навигация по меню ==\n";
+    type("Навыки");
+    check(lastTextContains(fake, "Сим-Персонаж") &&
+              std::find(replyKeyboardOf(fake).begin(), replyKeyboardOf(fake).end(),
+                        std::string("Обучение")) != replyKeyboardOf(fake).end(),
+          "[Навыки]: сводка + клавиатура [Обучение]/[Назад]");
+
+    type("Назад");
+    check(lastTextContains(fake, "Меню персонажа"),
+          "[Назад]: ответ в меню персонажа");
+
+    type("Заклинания");
+    check(lastTextContains(fake, "Заклинания"), "[Заклинания]: список");
+
+    type("Инвентарь");
+    check(lastTextContains(fake, "Инвентарь «Сим-Персонаж»"),
+          "[Инвентарь]: деньги/вещи/записи");
+    check(firstButton(fake, "iv:note").has_value(),
+          "кнопка «➕ Дописать»");
+    press("iv:note");
+    type("Корова Джима, заслужил пайку");
+    check(lastTextContains(fake, "Записано в инвентарь"),
+          "текст уходит в записи мира");
+    {
+        pqxx::nontransaction tx(conn);
+        const int notes = tx.exec(
+            "SELECT count(*) FROM character_free_item WHERE note = $1",
+            pqxx::params("Корова Джима, заслужил пайку"))[0][0].as<int>();
+        check(notes == 1, "запись V7 в БД, привязана к миру персонажа");
+    }
+
+    type("Путешествие");
+    check(lastTextContains(fake, "Порталы"),
+          "[Путешествие]: экран порталов");
+    check(!lastTextContains(fake, "К листу"),
+          "кнопки «К листу» на портале больше нет");
+
+    // ----------------- Этап D: рестарт бота --------------------------------
+    std::cout << "== Этап D: рестарт (сессии сброшены) ==\n";
+    // Новый SessionStore: как после перезапуска процесса — кнопки клиента
+    // сохранились, «памяти» меню у бота больше нет.
+    bot::SessionStore restarted;
+    bus.onText([&](TgBot::Message::Ptr message) {
+        bot::handleMenuText(tg, restarted, chars, travel, dao, cat, message);
+    });
+    // Точный сценарий пользователя: старая кнопка класса после рестарта.
+    press(*classButton);
+    check(lastTextContains(fake, "Диалог создания завершён"),
+          "nc:class: после рестарта — отказ без FK-error");
+    check(charsInDb() == 1, "ничего не создано");
+
+    type("Навыки");
+    check(!lastTextContains(fake, "Не понял"),
+          "«Навыки» после рестарта работает (восстановление меню)");
+    check(lastTextContains(fake, "Сим-Персонаж"),
+          "…и показывает сводку активного персонажа");
+
+    type("Назад");
+    type("Назад");
+    check(lastTextContains(fake, "Главное меню"),
+          "двойной [Назад] безопасен");
+
+    type("Ничегос");
+    check(lastTextContains(fake, "Не понял") &&
+              !lastTextContains(fake, "Что-то пошло"),
+          "неизвестный текст — подсказка, без исключения");
+
+    // ----------------- Этап E: удаление и его «призраки» -------------------
+    std::cout << "== Этап E: удаление с устаревшими кнопками ==\n";
+    type("Персонаж");
+    const std::optional<std::string> deleteButton = firstButton(fake, "cdel:");
+    check(deleteButton.has_value(), "кнопка удаления в списке");
+    press(*deleteButton);
+    check(lastTextContains(fake, "Действие необратимо"),
+          "подтверждение удаления");
+    const std::optional<std::string> confirm = firstButton(fake, "cdgo:");
+    check(confirm.has_value(), "кнопка подтверждения на экране");
+    press(*confirm);
+    // После ответа «…удалён» шлётся и свежий список («Персонажей нет.») —
+    // поэтому «удалён» ищем по всему журналу, а в последнем сообщении — список.
+    bool removed_broadcast = false;
+    for (const Reply& reply : fake.log())
+        if (!reply.text.empty() &&
+            reply.text.find("удалён") != std::string::npos)
+            removed_broadcast = true;
+    check(removed_broadcast, "персонаж удалён");
+    check(charsInDb() == 0, "в БД персонажей не осталось");
+    check(lastTextContains(fake, "Персонажей нет"),
+          "после удаления показан пустой список");
+
+    // «Призраки» подтверждающих кнопок в чате: старые id-шники.
+    press(*confirm);
+    press(*deleteButton);
+    press("csel:999999");
+    check(!lastTextContains(fake, "Что-то пошло"),
+          "тройное нажатие призраков — только внятные ответы");
+
+    // ----------------- Итог ------------------------------------------------
+    std::cout << (failures == 0
+                      ? "== Симуляция пройдена: нарушений нет ==\n"
+                      : "== Симуляция провалена: нарушений " +
+                            std::to_string(failures) + " ==\n");
+    return failures == 0 ? 0 : 1;
+}
