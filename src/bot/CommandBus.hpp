@@ -45,6 +45,12 @@ public:
     // пользователю; true — соединение восстановлено.
     void onBrokenConnection(RecoverHandler handler);
 
+    // Ручной запуск зарегистрированных обработчиков. Telegram не обязателен:
+    // так работают симулятор нажатий (src/sim_main.cpp) и автотесты — те же
+    // пути кода, включая указание команд, ожидание текста и try/catch.
+    void fireText(TgBot::Message::Ptr message);
+    void fireCallback(TgBot::CallbackQuery::Ptr query);
+
     // Отправка сообщения с унифицированной обработкой ошибок API.
     static void reply(TgBot::Bot& tg, std::int64_t chatId,
                       const std::string& text);
@@ -73,6 +79,10 @@ private:
     // поэтому более короткий префикс-покрыватель должен регистрироваться
     // позже накрываемого.
     std::vector<std::pair<std::string, CallbackHandler>> callbacks_;
+
+    // Общая диспетчеризация (события Telegram и fire* идут одним путём).
+    void dispatchText(TgBot::Message::Ptr message);
+    void dispatchCallback(TgBot::CallbackQuery::Ptr query);
 };
 
 }  // namespace bot

@@ -8,6 +8,7 @@
 #include "keyboards.hpp"
 #include "portals.hpp"
 #include "training.hpp"
+#include "text_router.hpp"
 #include "wiki.hpp"
 #include "views/sheet_view.hpp"
 #include "utils/logger.hpp"
@@ -17,25 +18,6 @@
 #include <string>
 
 namespace bot {
-
-namespace {
-
-// Тексты кнопок reply-меню (дубль в keyboards.hpp — там разметка,
-// здесь — обработка нажатий).
-constexpr const char* kMenuCharacter = "Персонаж";
-constexpr const char* kMenuInventory = "Инвентарь";
-constexpr const char* kMenuWiki = "Справочник";
-constexpr const char* kMenuTravel = "Путешествие";
-// Reply-меню активного персонажа.
-constexpr const char* kMenuSkills = "Навыки";
-constexpr const char* kMenuSpells = "Заклинания";
-constexpr const char* kMenuEquipment = "Экипировка";
-constexpr const char* kMenuArtifacts = "Артефакты";
-// Экран навыков.
-constexpr const char* kMenuTraining = "Обучение";
-constexpr const char* kMenuBack = "Назад";
-
-}  // namespace
 
 BotApp::BotApp(const app::Config& cfg)
     : dsn_(cfg.pgDsn),
@@ -149,98 +131,12 @@ void BotApp::registerHandlers() {
             "(имущество остаётся).");
     });
 
-    // Текст без команды: кнопка текущего reply-меню (маршрутизация по
-    // Session::screen: главное → меню персонажа → экран навыков), ответ на
-    // «ожидание ввода» или ответ-заглушка.
+    // Текст без команды (кнопки reply-меню и ответы на «ожидание ввода») —
+    // общий маршрутизатор: бот и симулятор нажатий (src/sim_main.cpp)
+    // проходят один и тот же код (src/bot/text_router.*).
     bus_.onText([this](TgBot::Message::Ptr message) {
-        Session& session = sessions_.forUser(message->chat->id);
-        if (session.awaiting == Input::SearchQuery) {
-            wiki::showSearchResults(tg_, sessions_, cat_, message->chat->id,
-                                    message->text.value_or(""));
-            return;
-        }
-        if (session.awaiting == Input::CharName) {
-            chars::handleNameInput(tg_, sessions_, cat_, message);
-            return;
-        }
-        if (session.awaiting == Input::TrainQuery) {
-            train::handleTrainQueryInput(tg_, sessions_, cat_, message);
-            return;
-        }
-        if (session.awaiting == Input::InventoryNote) {
-            inv::handleNoteInput(tg_, sessions_, dao_, characters_, cat_,
-                                 message);
-            return;
-        }
-        if (session.awaiting != Input::None) {
-            CommandBus::reply(tg_, message->chat->id,
-                              "Ожидание ввода ещё не подключено.");
-            return;
-        }
-
-        const std::int64_t chatId = message->chat->id;
-        const std::string text = message->text.value_or("");
-
-        // --- Reply-меню активного персонажа (Screen::CharacterMenu) -----
-        if (session.screen == Screen::CharacterMenu) {
-            if (text == kMenuSkills) {
-                // Сводка по навыкам; reply-меню меняется на
-                // [Обучение]/[Назад] (Screen::SkillsMenu).
-                chars::showSkillsSummary(tg_, sessions_, characters_, cat_,
-                                         chatId);
-                return;
-            }
-            if (text == kMenuSpells) {
-                chars::showSpellsList(tg_, characters_, cat_, chatId);
-                return;
-            }
-            if (text == kMenuEquipment) {
-                chars::showEquipmentList(tg_, characters_, cat_, chatId);
-                return;
-            }
-            if (text == kMenuArtifacts) {
-                chars::showArtifactsList(tg_, characters_, cat_, chatId);
-                return;
-            }
-            if (text == kMenuBack) {
-                session.screen = Screen::Main;
-                CommandBus::reply(tg_, chatId, "Главное меню.",
-                                  mainMenuKeyboard());
-                return;
-            }
-        }
-
-        // --- Экран навыков (Screen::SkillsMenu) --------------------------
-        if (session.screen == Screen::SkillsMenu) {
-            if (text == kMenuTraining) {
-                // Общий поток обучения — как /train (ожидание названия).
-                train::startTraining(tg_, sessions_, chatId);
-                return;
-            }
-            if (text == kMenuBack) {
-                // Возврат в предыдущее меню — меню персонажа.
-                session.screen = Screen::CharacterMenu;
-                CommandBus::reply(tg_, chatId, "Меню персонажа.",
-                                  characterMenuKeyboard());
-                return;
-            }
-        }
-
-        // --- Главное reply-меню ------------------------------------------
-        if (text == kMenuWiki) {
-            CommandBus::reply(tg_, chatId,
-                              "Справочник: /search — умный поиск по всем "
-                              "разделам, или команда-ярлык (см. /help).");
-        } else if (text == kMenuCharacter) {
-            chars::showCharacterList(tg_, dao_, characters_, cat_, chatId,
-                                     "");
-        } else if (text == kMenuInventory) {
-            inv::showInventoryText(tg_, dao_, characters_, cat_, chatId);
-        } else if (text == kMenuTravel) {
-            tp::showPortalList(tg_, characters_, travel_, cat_, chatId);
-        } else {
-            CommandBus::reply(tg_, chatId, "Не понял команду. Нажмите /help.");
-        }
+        handleMenuText(tg_, sessions_, characters_, travel_, dao_, cat_,
+                       message);
     });
 }
 

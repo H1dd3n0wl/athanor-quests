@@ -64,62 +64,78 @@ std::int64_t CommandBus::chatIdOf(const TgBot::CallbackQuery::Ptr& query) {
 
 CommandBus::CommandBus(TgBot::Bot& tg) : tg_(tg) {
     tg_.getEvents().onAnyMessage([this](TgBot::Message::Ptr message) {
-        const std::string& text = message->text.value_or("");
-        if (!text.empty()) {
-            const std::string name = commandName(text);
-            if (!name.empty()) {
-                const auto it = commands_.find(name);
-                if (it != commands_.end()) {
-                    try {
-                        it->second(message);
-                    } catch (const std::exception& e) {
-                        handleFailure("Команда /" + name + " упала",
-                                      message->chat->id, &e);
-                    } catch (...) {
-                        handleFailure("Команда /" + name + " упала",
-                                      message->chat->id, nullptr);
-                    }
-                    return;  // команды не попадают в текстовый обработчик
-                }
-            }
-            if (textHandler_) {
-                try {
-                    textHandler_(message);
-                } catch (const std::exception& e) {
-                    handleFailure("Текстовый обработчик упал",
-                                  message->chat->id, &e);
-                } catch (...) {
-                    handleFailure("Текстовый обработчик упал",
-                                  message->chat->id, nullptr);
-                }
-            }
-        }
+        dispatchText(message);
     });
 
     tg_.getEvents().onCallbackQuery([this](TgBot::CallbackQuery::Ptr query) {
-        // Убираем «часики» на кнопке в любом случае.
-        try {
-            tg_.getApi().answerCallbackQuery(query->id);
-        } catch (const std::exception& e) {
-            utils::log_error(std::string("answerCallbackQuery упал: ") +
-                             e.what());
-        }
-        const std::string& data = query->data.value_or("");
-        for (const auto& [prefix, handler] : callbacks_) {
-            if (data.rfind(prefix, 0) == 0) {  // starts_with
+        dispatchCallback(query);
+    });
+}
+
+void CommandBus::fireText(TgBot::Message::Ptr message) {
+    dispatchText(message);
+}
+
+void CommandBus::fireCallback(TgBot::CallbackQuery::Ptr query) {
+    dispatchCallback(query);
+}
+
+void CommandBus::dispatchText(TgBot::Message::Ptr message) {
+    const std::string& text = message->text.value_or("");
+    if (!text.empty()) {
+        const std::string name = commandName(text);
+        if (!name.empty()) {
+            const auto it = commands_.find(name);
+            if (it != commands_.end()) {
                 try {
-                    handler(query);
+                    it->second(message);
                 } catch (const std::exception& e) {
-                    handleFailure("Колбэк " + prefix + " упал",
-                                  chatIdOf(query), &e);
+                    handleFailure("Команда /" + name + " упала",
+                                  message->chat->id, &e);
                 } catch (...) {
-                    handleFailure("Колбэк " + prefix + " упал",
-                                  chatIdOf(query), nullptr);
+                    handleFailure("Команда /" + name + " упала",
+                                  message->chat->id, nullptr);
                 }
-                return;
+                return;  // команды не попадают в текстовый обработчик
             }
         }
-    });
+        if (textHandler_) {
+            try {
+                textHandler_(message);
+            } catch (const std::exception& e) {
+                handleFailure("Текстовый обработчик упал",
+                              message->chat->id, &e);
+            } catch (...) {
+                handleFailure("Текстовый обработчик упал",
+                              message->chat->id, nullptr);
+            }
+        }
+    }
+}
+
+void CommandBus::dispatchCallback(TgBot::CallbackQuery::Ptr query) {
+    // Убираем «часики» на кнопке в любом случае.
+    try {
+        tg_.getApi().answerCallbackQuery(query->id);
+    } catch (const std::exception& e) {
+        utils::log_error(std::string("answerCallbackQuery упал: ") +
+                         e.what());
+    }
+    const std::string& data = query->data.value_or("");
+    for (const auto& [prefix, handler] : callbacks_) {
+        if (data.rfind(prefix, 0) == 0) {  // starts_with
+            try {
+                handler(query);
+            } catch (const std::exception& e) {
+                handleFailure("Колбэк " + prefix + " упал", chatIdOf(query),
+                              &e);
+            } catch (...) {
+                handleFailure("Колбэк " + prefix + " упал", chatIdOf(query),
+                              nullptr);
+            }
+            return;
+        }
+    }
 }
 
 void CommandBus::command(std::string_view name, MessageHandler handler) {
