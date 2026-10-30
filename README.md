@@ -81,8 +81,8 @@ ctest --test-dir build
 | `ATHANOR_BOT_TOKEN` | токен Telegram; **без него `bot` не стартует** | — |
 | `ATHANOR_LOG_FILE` | путь лог-файла (append; каталог создаётся сам) | `<корень проекта>/log/bot.log` |
 
-Миграции `V1`–`V6` применяются при старте обоих бинарей (V1 — только на пустой
-базе, она неидемпотентна; V2–V6 повторяемы). `demo` дополнительно заново
+Миграции `V1`–`V7` применяются при старте обоих бинарей (V1 — только на пустой
+базе, она неидемпотентна; V2–V7 повторяемы). `demo` дополнительно заново
 грузит prepared-данные (идемпотентно: `DELETE` → `COPY`), `bot` работает с
 готовой базой и данные не перезагружает — сначала запустите `demo`.
 
@@ -106,7 +106,7 @@ database/
                    источник истины
   prepared_data/   нормализованные CSV — ГЕНЕРИРУЮТСЯ парсерами, вручную
                    не правятся
-  migrations/      V1–V6 (SQL, комментарии на русском)
+  migrations/      V1–V7 (SQL, комментарии на русском)
   validate.sh      валидация на чистой базе
 src/
   model/           доменные типы (templates/ — справочные, instances/ —
@@ -138,7 +138,7 @@ include/utils/     общие утилиты (строки, логгер)
 | [src/app/README.md](src/app/README.md) | Конфигурация процесса (переменные окружения) |
 | [src/bot/README.md](src/bot/README.md) | Telegram-слой: CommandBus, сессии, команды, views |
 | [include/utils/README.md](include/utils/README.md) | Общие утилиты: разбор строк, логгер |
-| [database/README.md](database/README.md) | Схема V1–V6, seed/prepared-данные, `validate.sh` |
+| [database/README.md](database/README.md) | Схема V1–V7, seed/prepared-данные, `validate.sh` |
 | [tests/README.md](tests/README.md) | Юнит-тесты правил `game/` (GoogleTest, без БД) |
 | [cmake/README.md](cmake/README.md) | Модули сборки, зависимости, таргеты |
 | [diagrams/README.md](diagrams/README.md) | Рабочие документы проектирования (каталог вне git) |

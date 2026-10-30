@@ -34,7 +34,7 @@ int main() {
 
         // Этап 1: схема (справочники + игровое состояние) → данные.
         // V1 не идемпотентна (CREATE TABLE без IF NOT EXISTS), поэтому
-        // применяем её только на пустой базе; V2–V6 повторяемы.
+        // применяем её только на пустой базе; V2–V7 повторяемы.
         // Применение вынесено за пределы nontransaction: pqxx не разрешает
         // открывать work, пока живёт другой объект транзакции.
         bool schema_present = false;
@@ -52,6 +52,7 @@ int main() {
         apply_migration(conn, cfg.migrationsDir + "/V4__skill_training.sql");
         apply_migration(conn, cfg.migrationsDir + "/V5__item_equipment.sql");
         apply_migration(conn, cfg.migrationsDir + "/V6__world_portals.sql");
+        apply_migration(conn, cfg.migrationsDir + "/V7__free_notes.sql");
         load_prepared_data(conn, ATHANOR_CONFIG_PATH);
 
         // Этап 2: справочники полностью кэшируются в память.

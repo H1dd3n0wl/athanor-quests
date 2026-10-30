@@ -2,7 +2,7 @@
 # Валидация схемы и prepared-данных на ЧИСТОЙ базе: скрипт создаёт
 # временную базу, прогоняет на ней ./demo и выполняет пост-проверки.
 #
-# Исполняемая проверка — ./demo: он применяет миграции V1–V6 на пустой базе,
+# Исполняемая проверка — ./demo: он применяет миграции V1–V7 на пустой базе,
 # делает COPY database/prepared_data/*.csv, кэширует каталог и прогоняет
 # демо-сцены (включая временных персонажей, которых он потом удаляет).
 # Скрипт создает временную базу, запускает demo на ней и выполняет
@@ -69,7 +69,7 @@ echo "== Временная база: $DB_NAME =="
 psql "$MAINT_DSN" -X -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$DB_NAME\"" \
     || fail "не удалось создать базу (проверьте ATHANOR_PG_DSN и права пользователя)"
 
-echo "== Прогон demo (миграции V1–V6 + COPY prepared + демо-сцены) =="
+echo "== Прогон demo (миграции V1–V7 + COPY prepared + демо-сцены) =="
 # CWD build/src: пути внутри tables_config.json относительные и
 # разрешаются от рабочего каталога demo (см. AGENTS.md).
 (cd "$ROOT/build/src" && ATHANOR_PG_DSN="$VAL_DSN" ./demo) \
@@ -191,7 +191,8 @@ echo "  последовательности синхронизированы: O
 # 5. Demo удалила за собой игровое состояние (player-строка «Демо» — штатный
 #    остаток, findOrCreatePlayer, и не проверяется).
 for t in character item_instance character_skill character_spell \
-         character_artifact character_equipment character_branch_points; do
+         character_artifact character_equipment character_branch_points \
+         character_free_item; do
     n="$(psql "$VAL_DSN" -X -q -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM \"$t\"")"
     [[ "$n" -eq 0 ]] || fail "после demo в $t осталось строк: $n"
 done

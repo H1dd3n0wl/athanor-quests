@@ -138,6 +138,12 @@ public:
     void equip(int characterId, int slotId, int itemInstanceId);
     void unequip(int characterId, int slotId);
 
+    // ---------- Произвольные строки инвентаря (V7) ----------
+    // Текстовые записи игрока, не привязанные к справочнику предметов.
+    // Как и предметы, привязаны к миру: пишет бот в мир персонажа.
+    std::vector<std::string> freeNotes(int characterId, int worldId) const;
+    void addFreeNote(int characterId, int worldId, const std::string& note);
+
 private:
     // Соединение для запросов; бросает std::logic_error в тестовом режиме.
     // const: ссылка нужна и из const-методов DAO (запрос меняет состояние

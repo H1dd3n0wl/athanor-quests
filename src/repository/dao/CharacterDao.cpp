@@ -457,4 +457,28 @@ void CharacterDao::unequip(int characterId, int slotId) {
     work.commit();
 }
 
+std::vector<std::string> CharacterDao::freeNotes(int characterId,
+                                                 int worldId) const {
+    pqxx::nontransaction tx(conn());
+    const pqxx::result rows = exec_params(tx,
+        "SELECT note FROM character_free_item "
+        "WHERE character_id = $1 AND world_id = $2 ORDER BY id",
+        characterId, worldId);
+    std::vector<std::string> out;
+    out.reserve(rows.size());
+    for (const auto& r : rows) out.push_back(r[0].as<std::string>());
+    return out;
+}
+
+void CharacterDao::addFreeNote(int characterId, int worldId,
+                               const std::string& note) {
+    pqxx::work work(conn());
+    exec_params(work,
+        "INSERT INTO character_free_item (character_id, world_id, note) "
+        "VALUES ($1, $2, $3)",
+        characterId, worldId, note);
+    work.commit();
+}
+
+
 }  // namespace repository

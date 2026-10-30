@@ -40,7 +40,7 @@ BotApp::BotApp(const app::Config& cfg)
       travel_(dao_, cat_, characters_),
       tg_(cfg.botToken),
       bus_(tg_) {
-    // Схема: V1 только на пустой базе (не идемпотентна), V2–V6 повторяемы.
+    // Схема: V1 только на пустой базе (не идемпотентна), V2–V7 повторяемы.
     {
         // Применение V1 — вне блока nontransaction: pqxx не разрешает
         // открывать work, пока живёт другой объект транзакции.
@@ -60,6 +60,7 @@ BotApp::BotApp(const app::Config& cfg)
     apply_migration(conn_, cfg.migrationsDir + "/V4__skill_training.sql");
     apply_migration(conn_, cfg.migrationsDir + "/V5__item_equipment.sql");
     apply_migration(conn_, cfg.migrationsDir + "/V6__world_portals.sql");
+    apply_migration(conn_, cfg.migrationsDir + "/V7__free_notes.sql");
 
     cat_ = repository::loadCatalog(conn_);
 

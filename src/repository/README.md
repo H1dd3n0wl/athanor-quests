@@ -151,7 +151,7 @@ DAO **не накладывает бизнес-ограничений**: кор�
 ## Как это выполняется в рантайме
 
 Порядок в `demo`: `configFromEnv()` → `connect_or_throw` → `apply_migration`
-(V1 на пустой базе, затем V2–V6) → `load_prepared_data` → `loadCatalog` →
+(V1 на пустой базе, затем V2–V7) → `load_prepared_data` → `loadCatalog` →
 `CharacterDao` → демо-сцены. В `bot`: те же шаги, кроме `load_prepared_data`.
 
 `database/validate.sh` гоняет `demo` на временной чистой базе и сверяет
