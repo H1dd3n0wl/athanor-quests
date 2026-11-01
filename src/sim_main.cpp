@@ -168,6 +168,14 @@ bool lastMessageInlineFree(const FakeTelegram& tg) {
     return tg.log().empty() || tg.log().back().markup.empty();
 }
 
+// Число отправок sendMessage в журнале после момента before.
+std::size_t sentMessagesSince(const FakeTelegram& tg, std::size_t before) {
+    std::size_t out = 0;
+    for (std::size_t i = before; i < tg.log().size(); ++i)
+        if (tg.log()[i].method == "sendMessage") ++out;
+    return out;
+}
+
 // Первое callback_data с данным префиксом на последнем экране кнопок.
 std::optional<std::string> firstButton(const FakeTelegram& tg,
                                        const std::string& prefix) {
@@ -357,10 +365,23 @@ int main() {
         firstButton(fake, "sk:card:");
     check(skillButton.has_value(),
           "[Навыки]: inline-клавиатура со всеми изученными навыками");
+
+    // РОВНО одно сообщение на нажатие [Навыки].
+    const std::size_t beforeSkills = fake.log().size();
+    type("Навыки");
+    check(sentMessagesSince(fake, beforeSkills) == 1,
+          "[Навыки]: ровно одно сообщение (сводка + inline-клавиатура)");
+
+    // Карточка навыка — как в справочнике, без inline-кнопок.
     if (skillButton) {
         press(*skillButton);
-        check(lastTextContains(fake, "Ступени"),
-              "кнопка навыка открывает карточку (лестница)");
+        check(lastTextContains(fake, "Описание:"),
+              "кнопка навыка открывает карточку как в справочнике");
+        check(!lastTextContains(fake, "Ступени:") &&
+                  lastMessageInlineFree(fake),
+              "карточка навыка: без лестницы и без inline-кнопок");
+        check(!anyTextContains(fake, "Предпосылки"),
+              "«Предпосылки» заменены на «Требования» во всех сообщениях");
     }
 
     type("Назад");

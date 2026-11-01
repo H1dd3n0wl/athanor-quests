@@ -112,13 +112,13 @@ int main() {
                   << warriorSheet.skillIds.size() << ", деньги "
                   << warriorSheet.character.moneyPp << " рр\n";
 
-        // Невыученная предпосылка — обучение отклоняется.
+        // Невыученная требование — обучение отклоняется.
         const auto gated = game::findSkills(cat, "Развитое владение мечом");
         if (!gated.empty()) {
             const game::TrainingCheck check =
                 training.checkSkill(warriorSheet, gated.front()->id);
             std::cout << "Проверка «" << gated.front()->name
-                      << "»: не хватает предпосылок — "
+                      << "»: не хватает требований — "
                       << check.missingSkillIds.size() << "\n";
         }
 

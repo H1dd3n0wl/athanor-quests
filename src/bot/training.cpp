@@ -138,7 +138,7 @@ void sendCheck(TgBot::Bot& tg, SessionStore& sessions,
                     "незачем.\n";
             break;
         case game::TrainingStatus::MissingPrerequisite:
-            text << "Не выучены предпосылки:";
+            text << "Не выучены требования:";
             for (const int missing : check.missingSkillIds)
                 text << " «" << skillName(cat, missing) << "»;";
             text << "\n";

@@ -17,7 +17,7 @@ enum class TrainingStatus {
     AlreadyKnown,         // навык/заклинание уже есть у персонажа
     Superseded,           // у персонажа есть высшая ступень того же семейства:
                           // низшая не изучается — высшая подразумевает её
-    MissingPrerequisite,  // не выучены обязательные навыки-предпосылки
+    MissingPrerequisite,  // не выучены обязательные навыки-требования
     NotEnoughMoney,       // цена выше баланса соответствующей валюты
     NotEnoughPoints,      // исчерпан пул очков прокачки ветки
     Unknown,              // записи нет в справочнике
@@ -40,7 +40,7 @@ struct TrainingCheck {
     std::optional<int> legendariumCost;
     std::optional<int> pointCost;  // очки прокачки (Основной = 1)
     std::optional<int> effectiveCategory;  // категория для расчёта цены
-    std::vector<int> missingSkillIds;  // невыученные предпосылки
+    std::vector<int> missingSkillIds;  // невыученные требования
     std::vector<std::string> customRequirements;  // текстовые требования
     // При статусе Superseded — перекрывающая (высшая) ступень семейства.
     int higherSkillId = 0;

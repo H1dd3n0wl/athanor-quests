@@ -34,18 +34,6 @@ std::vector<int> collapsedSkills(const repository::Catalog& cat,
                                  const model::CharacterSheet& sheet,
                                  const game::SkillFamilies& families);
 
-// Карточка навыка: ветка, тип, статус, лестница ступеней, требования.
-// Ступень словами не нумеруется — видно только, какие ступени освоены.
-std::string skillCard(const repository::Catalog& cat,
-                      const model::CharacterSheet& sheet,
-                      const game::SkillFamilies& families, int skillId);
-
-// Лестница ступеней семейства: «1 ✓ · 2 ✓ · 3 ✗» — по ней видно, что
-// показанная в листе ступень подразумевает предыдущие. Для одиночного
-// навыка — «ступеней нет».
-std::string skillLadder(const model::CharacterSheet& sheet,
-                        const game::SkillFamilies& families, int skillId);
-
 // Экран «Навыки» reply-меню персонажа (diagrams/prompt.txt): шапка
 // «Имя(уровень/уровень совершенствования) · родной класс · текущее
 // местоположение», далее группы навыков, оглавленные талантом класса

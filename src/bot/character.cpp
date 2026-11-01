@@ -255,11 +255,46 @@ void sendElsewhere(TgBot::Bot& tg, game::CharacterService& chars,
                             nullptr);
 }
 
-// Экран «Все навыки»: свёрнутый по ступеням список листа, постранично. Из
-// него открывается карточка навыка (лестница ступеней и требования) — сам лист
-// остаётся компактным и показывает только высшую ступень каждого семейства.
+// Навыки персонажа: свёрнутые по ступеням id (общая база сводки, списка и
+// клавиатур).
 constexpr std::size_t kSkillsPerPage = 8;
 
+// Inline-клавиатура изученных навыков: кнопка на каждый навык страницы
+// (открывает карточку как в справочнике) и навигация sk:list:, если
+// навыки на один экран не уместятся. Пагинация — по 8 кнопок на экран.
+std::shared_ptr<TgBot::InlineKeyboardMarkup> skillKeyboard(
+    const repository::Catalog& cat, const std::vector<int>& ids,
+    std::size_t page) {
+    const std::size_t pages =
+        ids.empty() ? 1 : (ids.size() + kSkillsPerPage - 1) / kSkillsPerPage;
+    const std::size_t current = std::min(page, pages - 1);
+
+    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+    const std::size_t begin = current * kSkillsPerPage;
+    for (std::size_t i = begin; i < ids.size() && i < begin + kSkillsPerPage;
+         ++i) {
+        const model::Skill* skill =
+            repository::byId(cat.skills, cat.skillIdx, ids[i]);
+        keyboard->inlineKeyboard.push_back(
+            {cbButton("sk:card:" + std::to_string(ids[i]),
+                      skill ? skill->name : std::string("?"))});
+    }
+    if (pages > 1) {
+        std::vector<TgBot::InlineKeyboardButton::Ptr> nav;
+        if (current > 0)
+            nav.push_back(cbButton("sk:list:" + std::to_string(current - 1),
+                                   "← Назад"));
+        if (current + 1 < pages)
+            nav.push_back(
+                cbButton("sk:list:" + std::to_string(current + 1), "Далее →"));
+        keyboard->inlineKeyboard.push_back(nav);
+    }
+    return keyboard;
+}
+
+// Экран «Все навыки» (текстовый список без summarize-кнопок на имя) —
+// открывается колбэком sk:list:<page> (навигация с пагинацией клавиатуры
+// изученных навыков, см. showSkillsSummary и skillKeyboard).
 void sendSkillList(TgBot::Bot& tg, game::CharacterService& chars,
                    const repository::Catalog& cat, std::int64_t chatId,
                    std::size_t page) {
@@ -285,26 +320,7 @@ void sendSkillList(TgBot::Bot& tg, game::CharacterService& chars,
         ids.empty() ? 1 : (ids.size() + kSkillsPerPage - 1) / kSkillsPerPage;
     const std::size_t current = std::min(page, pages - 1);
 
-    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
-    // Кнопка на каждый навык страницы — открывает карточку с лестницей.
-    for (std::size_t i = current * kSkillsPerPage;
-         i < ids.size() && i < (current + 1) * kSkillsPerPage; ++i) {
-        const model::Skill* skill =
-            repository::byId(cat.skills, cat.skillIdx, ids[i]);
-        keyboard->inlineKeyboard.push_back(
-            {cbButton("sk:card:" + std::to_string(ids[i]),
-                      skill ? skill->name : std::string("?"))});
-    }
-    if (pages > 1) {
-        std::vector<TgBot::InlineKeyboardButton::Ptr> nav;
-        if (current > 0)
-            nav.push_back(cbButton("sk:list:" + std::to_string(current - 1),
-                                   "← Назад"));
-        if (current + 1 < pages)
-            nav.push_back(
-                cbButton("sk:list:" + std::to_string(current + 1), "Далее →"));
-        keyboard->inlineKeyboard.push_back(nav);
-    }
+    auto keyboard = skillKeyboard(cat, ids, current);
     // Пустой reply_markup Telegram отклоняет: без кнопок шлём без разметки.
     const std::string text =
         views::listPage("📚 Все навыки (ступени схлопнуты)", lines, current,
@@ -315,8 +331,9 @@ void sendSkillList(TgBot::Bot& tg, game::CharacterService& chars,
         tg.getApi().sendMessage(chatId, text, nullptr, nullptr, keyboard);
 }
 
-// Карточка навыка: статус, лестница ступеней, требования; кнопки — обучение
-// (общая проверка /train) и возврат к списку.
+// Карточка навыка: ровно как она хранится в справочнике
+// (views::skillCard — имя, мир/класс/тип, категория, цены, требования,
+// описание) и не больше. Без inline-кнопок: обучение — /train.
 void sendSkillCard(TgBot::Bot& tg, game::CharacterService& chars,
                    const repository::Catalog& cat, std::int64_t chatId,
                    int skillId) {
@@ -326,16 +343,13 @@ void sendSkillCard(TgBot::Bot& tg, game::CharacterService& chars,
                           "Активный персонаж не выбран. Список: /characters.");
         return;
     }
-    const game::SkillFamilies families(cat);
-    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
-    // Обучение открывает общий экран проверки (tr:pick:s:<id>) — цена и
-    // предпосылки считаются там же, без дублирования правил.
-    keyboard->inlineKeyboard.push_back(
-        {cbButton("tr:pick:s:" + std::to_string(skillId), "🎓 Обучение"),
-         cbButton("sk:list:0", "← Все навыки")});
-    tg.getApi().sendMessage(chatId,
-                            views::skillCard(cat, *sheet, families, skillId),
-                            nullptr, nullptr, keyboard);
+    const model::Skill* skill = repository::byId(cat.skills, cat.skillIdx,
+                                                 skillId);
+    if (!skill) {
+        CommandBus::reply(tg, chatId, "Навык не найден в справочнике.");
+        return;
+    }
+    tg.getApi().sendMessage(chatId, views::skillCard(cat, *skill), nullptr);
 }
 
 }  // namespace
@@ -345,8 +359,9 @@ void sendSkillCard(TgBot::Bot& tg, game::CharacterService& chars,
 // кнопкам reply-клавиатуры.
 
 // [Навыки]: сводка по формату ТЗ (шапка умеет уровень/совершенствование,
-// группы оглавлены талантом класса). Reply-клавиатура меняется на
-// [Обучение]/[Назад].
+// группы оглавлены талантом класса). РОВНО одно сообщение: reply-клавиатура
+// меняется на [Обучение]/[Назад], inline-клавиатура изученных навыков
+// прицепляется edit-ом к этой же сводке.
 void showSkillsSummary(TgBot::Bot& tg, SessionStore& sessions,
                        game::CharacterService& chars,
                        const repository::Catalog& cat, std::int64_t chatId) {
@@ -359,12 +374,16 @@ void showSkillsSummary(TgBot::Bot& tg, SessionStore& sessions,
     Session& session = sessions.forUser(chatId);
     session.screen = Screen::SkillsMenu;
     const game::SkillFamilies families(cat);
-    tg.getApi().sendMessage(chatId, views::skillsSummary(cat, *sheet, families),
-                            nullptr, nullptr, skillsMenuKeyboard());
-    // Все изученные навыки inline-кнопками (кнопка — карточка навыка с
-    // лестницей и обучением): раньше эта клавиатура была на листе персонажа,
-    // теперь живёт здесь (ТЗ).
-    sendSkillList(tg, chars, cat, chatId, 0);
+    // РОВНО одно сообщение (промпт ТЗ): сводка навыков с reply-клавиатурой
+    // [Обучение]/[Назад]; inline-клавиатура изученных навыков (кнопки —
+    // карточки как в справочнике) прицепляется к тому же сообщению через
+    // editMessageReplyMarkup — Telegram не умеет обе сразу в одном вызове.
+    const std::vector<int> ids = views::collapsedSkills(cat, *sheet, families);
+    const TgBot::Message::Ptr sent = tg.getApi().sendMessage(
+        chatId, views::skillsSummary(cat, *sheet, families), nullptr, nullptr,
+        skillsMenuKeyboard());
+    tg.getApi().editMessageReplyMarkup(chatId, sent->messageId, "",
+                                       skillKeyboard(cat, ids, 0));
 }
 
 // [Заклинания]: простой список изученных заклинаний, кнопка на каждое

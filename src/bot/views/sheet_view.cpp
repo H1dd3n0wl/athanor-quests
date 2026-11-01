@@ -387,59 +387,6 @@ std::string skillsSummary(const repository::Catalog& cat,
     return out.str();
 }
 
-std::string skillCard(const repository::Catalog& cat,
-                      const model::CharacterSheet& sheet,
-                      const game::SkillFamilies& families, int skillId) {
-    const model::Skill* skill =
-        repository::byId(cat.skills, cat.skillIdx, skillId);
-    if (!skill) return "Навык не найден в справочнике.";
-
-    std::ostringstream out;
-    out << "📖 «" << skill->name << "»\n";
-    out << "Ветка: "
-        << (skill->classId ? className(cat, skill->classId)
-                           : worldName(cat, skill->worldId));
-    const model::SkillType* type =
-        repository::byId(cat.skillTypes, cat.skillTypeIdx, skill->typeId);
-    if (type) out << " · Тип: " << type->name;
-    if (skill->category)
-        out << " · Категория " << romanCategory(*skill->category);
-    out << "\n";
-
-    const bool known = sheet.hasSkill(skillId);
-    if (known)
-        out << "Статус: изучен.\n";
-    else if (const int higher = families.topKnownId(sheet, skillId))
-        // Высшая ступень семейства перекрывает эту — покупать не нужно.
-        out << "Статус: перекрыт высшей ступенью.\n";
-    else
-        out << "Статус: не изучен.\n";
-
-    out << "Ступени: " << skillLadder(sheet, families, skillId) << "\n";
-
-    if (!skill->requiredSkillIds.empty()) {
-        out << "Требования:";
-        for (const int requiredId : skill->requiredSkillIds) {
-            const model::Skill* required =
-                repository::byId(cat.skills, cat.skillIdx, requiredId);
-            out << " «" << (required ? required->name : std::string("?"))
-                << "»" << (families.knowsAtLeast(sheet, requiredId) ? " ✓"
-                                                                    : " ✗")
-                << ";";
-        }
-        out << "\n";
-    }
-    if (!skill->customRequirements.empty()) {
-        out << "Текстовые требования (решает гейммастер):";
-        for (const std::string& custom : skill->customRequirements)
-            out << " «" << custom << "»;";
-        out << "\n";
-    }
-    if (!skill->description.empty()) out << skill->description << "\n";
-    out << "Проверка обучения: /train " << skill->name;
-    return out.str();
-}
-
 std::string spellsScreen(const repository::Catalog& cat,
                          const model::CharacterSheet& sheet) {
     if (sheet.spellIds.empty())

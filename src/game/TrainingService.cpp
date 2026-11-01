@@ -174,7 +174,7 @@ TrainingCheck TrainingService::checkSkill(const model::CharacterSheet& sheet,
         return check;
     }
 
-    // Навыки-предпосылки (DAG skill_requirement) должны быть выучены все.
+    // Навыки-требования (DAG skill_requirement) должны быть выучены все.
     // Требование низшей ступени удовлетворяет и высшая ступень того же
     // семейства (см. SkillFamilies).
     for (const int requiredId : skill->requiredSkillIds)

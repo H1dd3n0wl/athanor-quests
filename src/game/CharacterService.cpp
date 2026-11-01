@@ -29,7 +29,7 @@ CharacterService::CharacterService(repository::CharacterDao& dao,
 
 std::vector<int> CharacterService::grantPackage(
     pqxx::transaction_base& tx, int characterId, int classId) const {
-    // Стартовый пакет класса: талант-основа (Фундаментальный без предпосылок)
+    // Стартовый пакет класса: талант-основа (Фундаментальный без требований)
     // и основы базовых навыков (Основной, имя начинается с «Основы »). У Мага
     // это только «1-ый магический навык» — круги выдаются отдельно, по выбору.
     const model::SkillType* fundamental =

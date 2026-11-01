@@ -121,7 +121,7 @@ std::string skillCard(const repository::Catalog& cat,
     if (skill.legendariumCost)
         out << "Цена (Легендариум): " << *skill.legendariumCost << " L\n";
     if (!skill.requiredSkillIds.empty()) {
-        out << "Предпосылки:";
+        out << "Требования:";
         for (const int id : skill.requiredSkillIds) {
             const model::Skill* req =
                 repository::byId(cat.skills, cat.skillIdx, id);
