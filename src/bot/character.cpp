@@ -299,8 +299,9 @@ void sendSkillCard(TgBot::Bot& tg, game::CharacterService& chars,
 // кнопкам reply-клавиатуры.
 
 // [Навыки]: сводка по формату ТЗ (шапка умеет уровень/совершенствование,
-// группы оглавлены талантом класса). РОВНО одно сообщение — сводка с
-// inline-клавиатурой всех изученных навыков; reply-меню не меняется.
+// группы оглавлены талантом класса). РОВНО одно видимое сообщение — сводка
+// с inline-клавиатурой всех изученных навыков; reply-меню меняется на
+// [Обучение]/[Назад] скрытым сообщением-носителем (см. ниже).
 void showSkillsSummary(TgBot::Bot& tg, SessionStore& sessions,
                        game::CharacterService& chars,
                        const repository::Catalog& cat, std::int64_t chatId) {
@@ -313,14 +314,28 @@ void showSkillsSummary(TgBot::Bot& tg, SessionStore& sessions,
     Session& session = sessions.forUser(chatId);
     session.screen = Screen::SkillsMenu;
     const game::SkillFamilies families(cat);
-    // РОВНО одно сообщение (промпт ТЗ): сводка навыков + inline-клавиатура
+    const std::string summary = views::skillsSummary(cat, *sheet, families);
+
+    // Telegram не умеет обе клавиатуры в одном вызове: reply_markup —
+    // параметр один, а сообщение с reply-клавиатурой отредактировать нельзя
+    // («message can't be edited»), поэтому edit не используется. Вместо
+    // него — тихое (без уведомления) сообщение-носитель с reply-клавиатурой
+    // [Обучение]/[Назад], которое тут же удаляется: сама клавиатура после
+    // удаления сохраняется. Текст носителя — та же сводка: даже при сбое
+    // удаления пользователь увидит лишь её дубликат, не мусор.
+    const TgBot::Message::Ptr carrier = tg.getApi().sendMessage(
+        chatId, summary, nullptr, nullptr, skillsMenuKeyboard(),
+        /*parseMode=*/"", /*disableNotification=*/true);
+    try {
+        tg.getApi().deleteMessage(chatId, carrier->messageId);
+    } catch (const std::exception&) {
+        // Сбой удаления не ломает экран: виден дубликат сводки — не критично.
+    }
+
+    // РОВНО одно видимое сообщение (промпт ТЗ): сводка + inline-клавиатура
     // изученных навыков (кнопки — карточки как в справочнике) на ней.
-    // Reply-клавиатура при этом остаётся прежней: Telegram не умеет обе
-    // сразу в одном сообщении, а editMessageReplyMarkup по сводке отклоняет
-    // («message can't be edited»), поэтому edit не используется вовсе.
     const std::vector<int> ids = views::collapsedSkills(cat, *sheet, families);
     const auto keyboard = skillKeyboard(cat, ids);
-    const std::string summary = views::skillsSummary(cat, *sheet, families);
     // Пустой reply_markup Telegram отклоняет: без навыков шлём без разметки.
     if (keyboard->inlineKeyboard.empty())
         tg.getApi().sendMessage(chatId, summary, nullptr);

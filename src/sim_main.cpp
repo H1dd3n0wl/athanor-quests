@@ -168,11 +168,12 @@ bool lastMessageInlineFree(const FakeTelegram& tg) {
     return tg.log().empty() || tg.log().back().markup.empty();
 }
 
-// Число отправок sendMessage в журнале после момента before.
-std::size_t sentMessagesSince(const FakeTelegram& tg, std::size_t before) {
+// Число вызовов Telegram-метода в журнале после момента before.
+std::size_t callsSince(const FakeTelegram& tg, std::size_t before,
+                       const std::string& method) {
     std::size_t out = 0;
     for (std::size_t i = before; i < tg.log().size(); ++i)
-        if (tg.log()[i].method == "sendMessage") ++out;
+        if (tg.log()[i].method == method) ++out;
     return out;
 }
 
@@ -355,26 +356,30 @@ int main() {
           "новых кнопок «К листу» бот не отправляет вовсе");
 
     // [Навыки]: сводка + «все изученные навыки» inline-кнопками; reply-меню
-    // остаётся меню персонажа (Telegram не умет обе клавиатуры в одном
-    // сообщении, edit не используется — реальный Telegram отклоняет).
+    // переключается на [Обучение]/[Назад] скрытым сообщением-носителем:
+    // обе клавиатуры в одном сообщении Telegram слать не умеет, носитель
+    // уходит тихо (без уведомления) и тут же удаляется, а клавиатура после
+    // удаления сохраняется.
+    const std::size_t beforeSkills = fake.log().size();
     type("Навыки");
-    check(anyTextContains(fake, "Сим-Персонаж") &&
-              std::find(replyKeyboardOf(fake).begin(),
-                        replyKeyboardOf(fake).end(),
-                        std::string("Назад")) != replyKeyboardOf(fake).end(),
-          "[Навыки]: сводка; reply-меню остаётся меню персонажа");
+    check(anyTextContains(fake, "Сим-Персонаж"), "[Навыки]: сводка");
     check(!anyTextContains(fake, "Все навыки"),
           "[Навыки]: второго экрана «Все навыки» больше нет");
+    check(callsSince(fake, beforeSkills, "sendMessage") == 2 &&
+              callsSince(fake, beforeSkills, "deleteMessage") == 1,
+          "[Навыки]: носитель клавиатуры отправлен и удалён (2 send, 1 delete)");
     const std::optional<std::string> skillButton =
         firstButton(fake, "sk:card:");
     check(skillButton.has_value(),
           "[Навыки]: inline-клавиатура со всеми изученными навыками");
-
-    // РОВНО одно сообщение на нажатие [Навыки].
-    const std::size_t beforeSkills = fake.log().size();
-    type("Навыки");
-    check(sentMessagesSince(fake, beforeSkills) == 1,
-          "[Навыки]: ровно одно сообщение (сводка + inline-клавиатура)");
+    {
+        const auto kb = replyKeyboardOf(fake);
+        check(std::find(kb.begin(), kb.end(), std::string("Обучение")) !=
+                      kb.end() &&
+                  std::find(kb.begin(), kb.end(), std::string("Назад")) !=
+                      kb.end(),
+              "[Навыки]: reply-меню переключилось на [Обучение]/[Назад]");
+    }
 
     // Карточка навыка — как в справочнике, без inline-кнопок.
     if (skillButton) {
