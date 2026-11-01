@@ -101,7 +101,7 @@ void sendConfirm(TgBot::Bot& tg, game::CharacterService& chars,
 
 }  // namespace
 
-// Список порталов: команда /portal, колбэк tp:list, кнопка «Путешествие».
+// Список порталов: команда /portal и кнопка «Путешествие».
 void showPortalList(TgBot::Bot& tg, game::CharacterService& chars,
                     game::TravelService& travel,
                     const repository::Catalog& cat, std::int64_t chatId) {
@@ -156,12 +156,6 @@ void registerPortals(CommandBus& bus, TgBot::Bot& tg,
     bus.command("portal", [&tg, &chars, &travel,
                            &cat](TgBot::Message::Ptr message) {
         showPortalList(tg, chars, travel, cat, message->chat->id);
-    });
-
-    // Кнопка «🚪 Портал» на листе персонажа.
-    bus.callback("tp:list", [&tg, &chars, &travel,
-                             &cat](TgBot::CallbackQuery::Ptr query) {
-        showPortalList(tg, chars, travel, cat, CommandBus::chatIdOf(query));
     });
 
     // Выбор мира: показать подтверждение с тем, что останется.

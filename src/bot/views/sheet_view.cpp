@@ -16,12 +16,6 @@ std::string worldName(const repository::Catalog& cat, int worldId) {
     return w ? w->name : "—";
 }
 
-// Мир 0 — «вне мира»: вещь без владельца/склада (item_instance.world_id
-// NULL) или предмет, потерявший мир.
-std::string worldLabel(const repository::Catalog& cat, int worldId) {
-    return worldId == 0 ? "вне мира" : worldName(cat, worldId);
-}
-
 std::string className(const repository::Catalog& cat,
                       const std::optional<int>& classId) {
     if (!classId) return "—";
@@ -79,44 +73,6 @@ std::string namesOf(const std::vector<T>& vec,
 }
 
 
-std::string rarityName(const repository::Catalog& cat, int rarityId) {
-    const model::Rarity* rarity =
-        repository::byId(cat.rarities, cat.rarityIdx, rarityId);
-    return rarity ? rarity->name : "?";
-}
-
-std::string slotName(const repository::Catalog& cat, int slotId) {
-    const model::EquipmentSlot* slot =
-        repository::byId(cat.equipmentSlots, cat.equipmentSlotIdx, slotId);
-    return slot ? slot->name : "?";
-}
-
-std::string artifactSlotName(const repository::Catalog& cat, int slotId) {
-    const model::ArtifactSlot* slot =
-        repository::byId(cat.artifactSlots, cat.artifactSlotIdx, slotId);
-    return slot ? slot->name : "?";
-}
-
-// Стихии заклинания через запятую.
-std::string elementsLine(const repository::Catalog& cat,
-                         const std::vector<int>& elementIds) {
-    std::string out;
-    for (const int id : elementIds) {
-        const model::Element* element =
-            repository::byId(cat.elements, cat.elementIdx, id);
-        if (!out.empty()) out += ", ";
-        out += element ? element->name : std::string("?");
-    }
-    return out;
-}
-
-// Категория навыка римскими: в правилах категории нумеруются I..VI.
-std::string romanCategory(int value) {
-    static const char* const kRoman[6] = {"I", "II", "III", "IV", "V", "VI"};
-    return value >= 1 && value <= 6 ? kRoman[value - 1]
-                                    : std::to_string(value);
-}
-
 // Группа навыков листа: номер для сортировки и заголовок. Порядок групп —
 // родная ветка (0), прочие ветки (100 + id класса), безклассовые (800),
 // Псевдонор (900): его длинные лестницы не должны разрывать классовую ветку.
@@ -128,12 +84,6 @@ int branchOrderOf(const model::CharacterSheet& sheet,
     return *skill.classId == sheet.character.classId.value_or(0)
                ? 0
                : 100 + *skill.classId;
-}
-
-// Стоимость заклинания в мане одной строкой.
-std::string manaCostText(int level) {
-    return count(game::ClassRules::spellManaCost(level), "мана", "маны",
-                 "маны");
 }
 
 }  // namespace
@@ -384,151 +334,6 @@ std::string skillsSummary(const repository::Catalog& cat,
         out << "Прочее\n" << names(other) << "\n";
     }
     if (!printed) out << "Навыки: —\n";
-    return out.str();
-}
-
-std::string spellsScreen(const repository::Catalog& cat,
-                         const model::CharacterSheet& sheet) {
-    if (sheet.spellIds.empty())
-        return "✨ Заклинаний нет.\nОбучение: /train <название>.";
-
-    // Группировка по миру заклинания; внутри — по кругу и имени.
-    std::map<int, std::vector<const model::Spell*>> byWorld;
-    for (const int id : sheet.spellIds)
-        if (const model::Spell* spell =
-                repository::byId(cat.spells, cat.spellIdx, id))
-            byWorld[spell->worldId].push_back(spell);
-    for (auto& [worldId, spells] : byWorld)
-        std::sort(spells.begin(), spells.end(),
-                  [](const model::Spell* a, const model::Spell* b) {
-                      if (a->level != b->level) return a->level < b->level;
-                      return a->name < b->name;
-                  });
-
-    std::ostringstream out;
-    out << "✨ Заклинания («" << sheet.character.name << "»): "
-        << count(static_cast<int>(sheet.spellIds.size()), "заклинание",
-                 "заклинания", "заклинаний")
-        << "\n";
-    for (const auto& [worldId, spells] : byWorld) {
-        out << worldName(cat, worldId) << "\n";
-        for (const model::Spell* spell : spells) {
-            const model::SpellType* type = repository::byId(
-                cat.spellTypes, cat.spellTypeIdx, spell->spellTypeId);
-            out << "  · " << spell->name << " — "
-                << (type ? type->name : std::string("?")) << ", "
-                << romanCategory(spell->level) << " круг";
-            if (const std::string elements =
-                    elementsLine(cat, spell->elementIds);
-                !elements.empty())
-                out << ", " << elements;
-            out << ", " << manaCostText(spell->level) << "\n";
-        }
-    }
-    out << "Стоимость — мана на использование (правила кругов).";
-    return out.str();
-}
-
-std::string armyScreen(const repository::Catalog& cat,
-                       const model::CharacterSheet& sheet) {
-    std::ostringstream out;
-    out << "🐎 Армия («" << sheet.character.name << "», "
-        << worldName(cat, sheet.character.worldId) << "): "
-        << count(static_cast<int>(sheet.horseIds.size()), "лошадь", "лошади",
-                 "лошадей")
-        << "\n";
-    if (sheet.horseIds.empty()) {
-        out << "Лошадей нет.";
-        return out.str();
-    }
-    for (const int id : sheet.horseIds) {
-        const model::Horse* horse =
-            repository::byId(cat.horses, cat.horseIdx, id);
-        if (!horse) continue;
-        out << "· " << horse->name << " ["
-            << rarityName(cat, horse->rarityId) << "]";
-        if (!horse->description.empty()) out << " — " << horse->description;
-        out << "\n";
-    }
-    return out.str();
-}
-
-std::string elsewhereScreen(const repository::Catalog& cat,
-                            const model::CharacterSheet& sheet, int worldId) {
-    const model::Character& ch = sheet.character;
-    std::ostringstream out;
-    out << "🌍 «" << ch.name << "» — " << worldLabel(cat, worldId)
-        << " (оставлено за порталом)\n";
-    // Деньги этого мира: в Атаноре — рр, в остальных — сс + Легендариум.
-    out << "💰 ";
-    if (isAthanor(cat, worldId)) {
-        out << ch.moneyPp << " рр\n";
-    } else {
-        out << ch.moneyCc << " сс";
-        if (ch.legendariumAmount != 0)
-            out << " · " << ch.legendariumAmount << " L";
-        out << "\n";
-    }
-
-    const model::ElsewhereWorld* entry = sheet.elsewhereFor(worldId);
-    if (!entry)
-        return out.str() + "Здесь у персонажа ничего нет.";
-
-    // Вещи: надетые — по слотам, прочие — списком.
-    out << "🎒 Экипировка\n";
-    if (entry->equipment.empty()) {
-        out << "  ничего не надето\n";
-    } else {
-        for (const auto& [slotId, instanceId] : entry->equipment) {
-            std::string name = "?";
-            for (const model::ItemInstance& item : entry->items)
-                if (item.id == instanceId) name = itemName(cat, item.templateId);
-            out << "  " << slotName(cat, slotId) << ": " << name << "\n";
-        }
-    }
-
-    // Прочие вещи, свёрнутые по шаблону.
-    std::map<int, int> loose;  // template_id -> количество
-    int looseCount = 0;
-    for (const model::ItemInstance& item : entry->items) {
-        bool worn = false;
-        for (const auto& [slotId, instanceId] : entry->equipment)
-            if (instanceId == item.id) worn = true;
-        if (!worn) {
-            ++loose[item.templateId];
-            ++looseCount;
-        }
-    }
-    out << "📦 Вещи (" << looseCount << "):";
-    if (loose.empty()) {
-        out << " —\n";
-    } else {
-        out << "\n";
-        for (const auto& [templateId, amount] : loose) {
-            out << "  · " << itemName(cat, templateId);
-            if (amount > 1) out << " ×" << amount;
-            out << "\n";
-        }
-    }
-
-    out << "💎 Артефакты (" << entry->artifactIds.size() << "):";
-    if (entry->artifactIds.empty()) {
-        out << " —\n";
-    } else {
-        out << "\n";
-        for (const int id : entry->artifactIds) {
-            const model::Artifact* artifact =
-                repository::byId(cat.artifacts, cat.artifactIdx, id);
-            out << "  · " << (artifact ? artifact->name : std::string("?"));
-            for (const auto& [slotId, wornId] : entry->artifactSlots)
-                if (wornId == id)
-                    out << " (" << artifactSlotName(cat, slotId) << ")";
-            out << "\n";
-        }
-    }
-
-    out << "🐎 Армия (" << entry->horseIds.size() << "): "
-        << namesOf(cat.horses, cat.horseIdx, entry->horseIds) << "\n";
     return out.str();
 }
 

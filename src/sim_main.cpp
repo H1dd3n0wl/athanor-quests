@@ -346,12 +346,13 @@ int main() {
           "лист короткий: без разделов вещей/навыков/… ");
     check(lastMessageInlineFree(fake),
           "лист без inline-клавиатуры при любом способе вывода");
-    // Устаревшая inline-кнопка «К листу» из старого чата — тот же короткий
-    // лист (или поиск навыка/карточки не тянут клавиатуру).
+    // Устаревшая inline-кнопка «К листу» из старого чата: колбэк удалён,
+    // нажатие лишь снимает «часики» — новых сообщений нет.
+    const std::size_t beforeStale = fake.log().size();
     press("sh:sheet");
-    check(lastMessageInlineFree(fake) &&
-              lastTextContains(fake, "🎭 «Сим-Персонаж»"),
-          "sh:sheet (старая кнопка) — короткий лист без клавиатуры");
+    check(callsSince(fake, beforeStale, "sendMessage") == 0 &&
+              callsSince(fake, beforeStale, "answerCallbackQuery") == 1,
+          "sh:sheet (старая кнопка) — тихое снятие «часиков»");
     check(!anyTextContains(fake, "К листу"),
           "новых кнопок «К листу» бот не отправляет вовсе");
 

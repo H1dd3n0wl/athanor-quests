@@ -52,24 +52,6 @@ std::string skillsSummary(const repository::Catalog& cat,
 std::string count(int value, const char* one, const char* few,
                   const char* many);
 
-// --- Экраны разделов (кнопки «подробнее» с листа) --------------------
-
-// Заклинания листа по мирам: тип, круг, стихии и стоимость в мане
-// (ClassRules::spellManaCost). Полный список, без обрезки.
-std::string spellsScreen(const repository::Catalog& cat,
-                         const model::CharacterSheet& sheet);
-
-// Армия текущего мира: имя, редкость и описание (скорость лошади живёт
-// в описании).
-std::string armyScreen(const repository::Catalog& cat,
-                       const model::CharacterSheet& sheet);
-
-// Имущество другого мира (после портала): деньги того мира, вещи
-// (надетые — по слотам), артефакты и лошади. Только чтение: надеть или
-// снять вещь другого мира нельзя, пока персонаж не вернётся.
-std::string elsewhereScreen(const repository::Catalog& cat,
-                            const model::CharacterSheet& sheet, int worldId);
-
 // --- Утилиты ----------------------------------------------------------
 
 // Группа одинаковых вещей: один шаблон — несколько экземпляров. Порядок —
