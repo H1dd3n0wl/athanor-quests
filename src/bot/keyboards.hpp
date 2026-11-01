@@ -59,18 +59,6 @@ inline std::shared_ptr<TgBot::ReplyKeyboardMarkup> characterMenuKeyboard() {
     return kb;
 }
 
-// Reply-меню экрана навыков: обучение (общий флоу /train) и возврат
-// в меню персонажа. На сводке навыков уходит скрытым сообщением-носителем
-// (сразу удаляется) — замена reply-клавиатуры (см. showSkillsSummary).
-inline std::shared_ptr<TgBot::ReplyKeyboardMarkup> skillsMenuKeyboard() {
-    auto kb = std::make_shared<TgBot::ReplyKeyboardMarkup>();
-    kb->resizeKeyboard = true;
-    kb->keyboard = {
-        {detail::kbButton("Обучение")},
-        {detail::kbButton("Назад")},
-    };
-    return kb;
-}
 
 
 }  // namespace bot

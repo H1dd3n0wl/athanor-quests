@@ -255,6 +255,13 @@ void registerTraining(CommandBus& bus, TgBot::Bot& tg,
         const std::int64_t chatId = CommandBus::chatIdOf(query);
         doTrain(tg, sessions, chars, training, cat, chatId);
     });
+
+    // [🎓 Обучение] на своде навыков: тот же флоу ожидания названия, что
+    // и /train без аргумента.
+    bus.callback("tr:start",
+                 [&tg, &sessions](TgBot::CallbackQuery::Ptr query) {
+                     startTraining(tg, sessions, CommandBus::chatIdOf(query));
+                 });
 }
 
 void handleTrainQueryInput(TgBot::Bot& tg, SessionStore& sessions,

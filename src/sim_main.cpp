@@ -355,30 +355,29 @@ int main() {
     check(!anyTextContains(fake, "К листу"),
           "новых кнопок «К листу» бот не отправляет вовсе");
 
-    // [Навыки]: сводка + «все изученные навыки» inline-кнопками; reply-меню
-    // переключается на [Обучение]/[Назад] скрытым сообщением-носителем:
-    // обе клавиатуры в одном сообщении Telegram слать не умеет, носитель
-    // уходит тихо (без уведомления) и тут же удаляется, а клавиатура после
-    // удаления сохраняется.
+    // [Навыки]: ровно одно сообщение — сводка + inline-клавиатура изученных
+    // навыков (кнопки — карточки как в справочнике), последним рядом
+    // [🎓 Обучение] (tr:start — тот же флоу /train). Reply-меню остаётся
+    // меню персонажа: Telegram даёт лишь одну клавиатуру на сообщение и
+    // не позволяет редактировать сообщение с reply-клавиатурой.
     const std::size_t beforeSkills = fake.log().size();
     type("Навыки");
     check(anyTextContains(fake, "Сим-Персонаж"), "[Навыки]: сводка");
     check(!anyTextContains(fake, "Все навыки"),
           "[Навыки]: второго экрана «Все навыки» больше нет");
-    check(callsSince(fake, beforeSkills, "sendMessage") == 2 &&
-              callsSince(fake, beforeSkills, "deleteMessage") == 1,
-          "[Навыки]: носитель клавиатуры отправлен и удалён (2 send, 1 delete)");
+    check(callsSince(fake, beforeSkills, "sendMessage") == 1 &&
+              callsSince(fake, beforeSkills, "deleteMessage") == 0,
+          "[Навыки]: ровно одно сообщение (сводка + inline-клавиатура)");
     const std::optional<std::string> skillButton =
         firstButton(fake, "sk:card:");
     check(skillButton.has_value(),
           "[Навыки]: inline-клавиатура со всеми изученными навыками");
+    check(firstButton(fake, "tr:start").has_value(),
+          "[Навыки]: [🎓 Обучение] в конце inline-клавиатуры");
     {
         const auto kb = replyKeyboardOf(fake);
-        check(std::find(kb.begin(), kb.end(), std::string("Обучение")) !=
-                      kb.end() &&
-                  std::find(kb.begin(), kb.end(), std::string("Назад")) !=
-                      kb.end(),
-              "[Навыки]: reply-меню переключилось на [Обучение]/[Назад]");
+        check(std::find(kb.begin(), kb.end(), std::string("Навыки")) != kb.end(),
+              "[Навыки]: reply-меню персонажа не менялось");
     }
 
     // Карточка навыка — как в справочнике, без inline-кнопок.
@@ -392,6 +391,13 @@ int main() {
         check(!anyTextContains(fake, "Предпосылки"),
               "«Предпосылки» заменены на «Требования» во всех сообщениях");
     }
+
+    // [🎓 Обучение] (tr:start) на своде навыков — общий флоу /train:
+    // ожидание названия, идемпотентно с командой /train. Ожидание снято
+    // следующим «Назад».
+    press("tr:start");
+    check(lastTextContains(fake, "Введите название навыка"),
+          "[🎓 Обучение] на своде — ожидание названия (/train)");
 
     type("Назад");
     check(lastTextContains(fake, "Меню персонажа"),
