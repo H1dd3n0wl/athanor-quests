@@ -84,8 +84,8 @@ void handleMenuText(TgBot::Bot& tg, SessionStore& sessions,
     // --- Reply-меню активного персонажа (Screen::CharacterMenu) ---------
     if (session.screen == Screen::CharacterMenu) {
         if (text == kMenuSkills) {
-            // Сводка по навыкам; reply-меню меняется на
-            // [Обучение]/[Назад] (Screen::SkillsMenu).
+            // Сводка по навыкам (одно сообщение, inline-клавиатура навыков
+            // на нём); reply-меню не меняется (Screen::SkillsMenu).
             chars::showSkillsSummary(tg, sessions, chars, cat, chatId);
             return;
         }

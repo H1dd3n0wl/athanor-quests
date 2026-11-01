@@ -44,8 +44,8 @@ void showCharacterList(TgBot::Bot& tg, repository::CharacterDao& dao,
 // --- Экраны reply-меню активного персонажа (diagrams/prompt.txt) ---------
 // Нажатия кнопок [Навыки] [Заклинания] [Экипировка] [Артефакты] в
 // reply-меню; вызываются из текстового обработчика BotApp. Экран «Навыки»
-// дополнительно переключает reply-клавиатуру на [Обучение]/[Назад]
-// (Session::Screen::SkillsMenu).
+// ставит Session::Screen::SkillsMenu (ярлыки Обучение/Назад обрабатываются
+// и при этом экране); reply-клавиатура не меняется.
 void showSkillsSummary(TgBot::Bot& tg, SessionStore& sessions,
                        game::CharacterService& chars,
                        const repository::Catalog& cat, std::int64_t chatId);

@@ -59,16 +59,5 @@ inline std::shared_ptr<TgBot::ReplyKeyboardMarkup> characterMenuKeyboard() {
     return kb;
 }
 
-// Reply-меню экрана навыков: обучение (общий флоу /train) и возврат
-// в меню персонажа.
-inline std::shared_ptr<TgBot::ReplyKeyboardMarkup> skillsMenuKeyboard() {
-    auto kb = std::make_shared<TgBot::ReplyKeyboardMarkup>();
-    kb->resizeKeyboard = true;
-    kb->keyboard = {
-        {detail::kbButton("Обучение")},
-        {detail::kbButton("Назад")},
-    };
-    return kb;
-}
 
 }  // namespace bot
