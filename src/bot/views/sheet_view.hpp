@@ -10,39 +10,22 @@
 
 namespace bot::views {
 
-// Лист персонажа в том мире, где он сейчас: шапка (класс, мир, уровень,
-// совершенствование, мана), кошелёк этого мира, очки прокачки, экипировка,
-// вещи, навыки (по одной строке на семейство-ступень), заклинания,
-// артефакты, армия и сводка «что осталось в другом мире».
+// Лист персонажа в том мире, где он сейчас — короткая шапка: имя, класс,
+// мир, уровень, мана (полоской) и кошелёк текущего мира. Экран «Навыки»
+// reply-меню показывает полный навыковой экран со своей inline-клавиатурой;
+// подробности вещей/заклинаний/армии — свои экраны (kоманда /inventory,
+// /artifacts, ниже — их функции).
 //
-// Структура повторяет учёт гейммастера (diagrams/template.txt): блоки
-// отделены линиями, длинные списки сворачиваются («… +N») — полные версии
-// открываются кнопками (вещи, навыки, заклинания, артефакты, армия,
-// другой мир). Ид-списки разворачиваются в имена через Catalog.
-//
-// Двухаргументная версия строит индекс семейств на месте — удобно для
-// одноразового вывода (демо, ответы модулей); если индекс уже есть, лучше
-// передать его, чтобы не пересобирать.
+// Длинные списки в листе не выводятся вообще: номер версии листа — без
+// inline-клавиатуры (ТЗ: кнопки разделов переехали в reply-меню).
 std::string sheetCard(const repository::Catalog& cat,
                       const model::CharacterSheet& sheet);
-std::string sheetCard(const repository::Catalog& cat,
-                      const model::CharacterSheet& sheet,
-                      const game::SkillFamilies& families);
 
 // Кошелёк мира: в Атаноре — рр, в остальных мирах — сс + Легендариум.
 // Вторая строка — баланс другого мира (если он непустой), чтобы переход
 // через портал не выглядел потерей денег.
 std::string moneyBlock(const repository::Catalog& cat,
                        const model::CharacterSheet& sheet);
-
-// Блок навыков листа: группы по ветке класса (родная, прочие,
-// безклассовые, Псевдонор) и отдельно дополнительные навыки по мирам —
-// как «Допы:» в учёте гейммастера. В группе не больше perGroup имён,
-// дальше «… +N»: полный список — экран «Все навыки».
-std::string skillsSection(const repository::Catalog& cat,
-                          const model::CharacterSheet& sheet,
-                          const game::SkillFamilies& families,
-                          std::size_t perGroup = 8);
 
 // Навыки листа, свёрнутые по ступеням, в порядке показа: родная ветка →
 // прочие ветки → безклассовые → Псевдонор, внутри — по имени. Используется
@@ -80,40 +63,6 @@ std::string skillsSummary(const repository::Catalog& cat,
 // "навыков") → "3 навыка".
 std::string count(int value, const char* one, const char* few,
                   const char* many);
-
-// Экипировка одной строкой: «предмет (слот)» через «·»; пустые слоты не
-// выводятся (экипировка пустого персонажа — «ничего не надето»). Редкость
-// здесь не дублируется — она видна в /inventory, где происходит надевание.
-std::string equipmentBlock(const repository::Catalog& cat,
-                           const model::CharacterSheet& sheet);
-
-// --- Блоки листа (те же строки входят в sheetCard) -------------------
-
-// «📦 Вещи (N): …» — ненадетые вещи текущего мира, одинаковые шаблоны
-// сворачиваются в «×N». Не больше limit названий, дальше «… +N».
-std::string itemsBlock(const repository::Catalog& cat,
-                       const model::CharacterSheet& sheet,
-                       std::size_t limit = 8);
-
-// «✨ Заклинания (N): …» — имена через запятую, с обрезкой.
-std::string spellsBlock(const repository::Catalog& cat,
-                        const model::CharacterSheet& sheet,
-                        std::size_t limit = 8);
-
-// «💎 Артефакты (N): …» — у надетых указан слот, у прочих «не надет».
-std::string artifactsBlock(const repository::Catalog& cat,
-                           const model::CharacterSheet& sheet,
-                           std::size_t limit = 8);
-
-// «🐎 Армия (N): …» — лошади текущего мира.
-std::string armyBlock(const repository::Catalog& cat,
-                      const model::CharacterSheet& sheet,
-                      std::size_t limit = 8);
-
-// Сводка «что осталось в другом мире»: по строке на мир с непустым
-// имуществом. Пустая строка, если за порталом ничего не осталось.
-std::string elsewhereBlock(const repository::Catalog& cat,
-                           const model::CharacterSheet& sheet);
 
 // --- Экраны разделов (кнопки «подробнее» с листа) --------------------
 

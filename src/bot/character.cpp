@@ -224,10 +224,7 @@ void sendSpells(TgBot::Bot& tg, game::CharacterService& chars,
                           "Активный персонаж не выбран. Список: /characters.");
         return;
     }
-    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
-    keyboard->inlineKeyboard.push_back({cbButton("sh:sheet", "← К листу")});
-    tg.getApi().sendMessage(chatId, views::spellsScreen(cat, *sheet), nullptr,
-                            nullptr, keyboard);
+    tg.getApi().sendMessage(chatId, views::spellsScreen(cat, *sheet), nullptr);
 }
 
 // Экран армии: лошади текущего мира с описанием (скорость живёт там).
@@ -239,10 +236,7 @@ void sendArmy(TgBot::Bot& tg, game::CharacterService& chars,
                           "Активный персонаж не выбран. Список: /characters.");
         return;
     }
-    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
-    keyboard->inlineKeyboard.push_back({cbButton("sh:sheet", "← К листу")});
-    tg.getApi().sendMessage(chatId, views::armyScreen(cat, *sheet), nullptr,
-                            nullptr, keyboard);
+    tg.getApi().sendMessage(chatId, views::armyScreen(cat, *sheet), nullptr);
 }
 
 // Экран «что осталось в другом мире»: вещи, экипировка, артефакты и
@@ -256,11 +250,9 @@ void sendElsewhere(TgBot::Bot& tg, game::CharacterService& chars,
                           "Активный персонаж не выбран. Список: /characters.");
         return;
     }
-    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
-    keyboard->inlineKeyboard.push_back({cbButton("sh:sheet", "← К листу")});
     tg.getApi().sendMessage(chatId,
                             views::elsewhereScreen(cat, *sheet, worldId),
-                            nullptr, nullptr, keyboard);
+                            nullptr);
 }
 
 // Экран «Все навыки»: свёрнутый по ступеням список листа, постранично. Из
@@ -313,17 +305,18 @@ void sendSkillList(TgBot::Bot& tg, game::CharacterService& chars,
                 cbButton("sk:list:" + std::to_string(current + 1), "Далее →"));
         keyboard->inlineKeyboard.push_back(nav);
     }
-    keyboard->inlineKeyboard.push_back({cbButton("sh:sheet", "← К листу")});
-
-    tg.getApi().sendMessage(
-        chatId,
+    // Пустой reply_markup Telegram отклоняет: без кнопок шлём без разметки.
+    const std::string text =
         views::listPage("📚 Все навыки (ступени схлопнуты)", lines, current,
-                        kSkillsPerPage),
-        nullptr, nullptr, keyboard);
+                        kSkillsPerPage);
+    if (keyboard->inlineKeyboard.empty())
+        tg.getApi().sendMessage(chatId, text, nullptr);
+    else
+        tg.getApi().sendMessage(chatId, text, nullptr, nullptr, keyboard);
 }
 
 // Карточка навыка: статус, лестница ступеней, требования; кнопки — обучение
-// (общая проверка /train) и возврат к списку/листу.
+// (общая проверка /train) и возврат к списку.
 void sendSkillCard(TgBot::Bot& tg, game::CharacterService& chars,
                    const repository::Catalog& cat, std::int64_t chatId,
                    int skillId) {
@@ -339,8 +332,7 @@ void sendSkillCard(TgBot::Bot& tg, game::CharacterService& chars,
     // предпосылки считаются там же, без дублирования правил.
     keyboard->inlineKeyboard.push_back(
         {cbButton("tr:pick:s:" + std::to_string(skillId), "🎓 Обучение"),
-         cbButton("sk:list:0", "← Все навыки"),
-         cbButton("sh:sheet", "← К листу")});
+         cbButton("sk:list:0", "← Все навыки")});
     tg.getApi().sendMessage(chatId,
                             views::skillCard(cat, *sheet, families, skillId),
                             nullptr, nullptr, keyboard);
@@ -369,6 +361,10 @@ void showSkillsSummary(TgBot::Bot& tg, SessionStore& sessions,
     const game::SkillFamilies families(cat);
     tg.getApi().sendMessage(chatId, views::skillsSummary(cat, *sheet, families),
                             nullptr, nullptr, skillsMenuKeyboard());
+    // Все изученные навыки inline-кнопками (кнопка — карточка навыка с
+    // лестницей и обучением): раньше эта клавиатура была на листе персонажа,
+    // теперь живёт здесь (ТЗ).
+    sendSkillList(tg, chars, cat, chatId, 0);
 }
 
 // [Заклинания]: простой список изученных заклинаний, кнопка на каждое
@@ -474,11 +470,11 @@ void showArtifactsList(TgBot::Bot& tg, game::CharacterService& chars,
     tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
 }
 
-// Лист персонажа с кнопками разделов — единая точка отрисовки для
-// /character и возврата из вложенных экранов (sh:sheet). Структура повторяет
-// учёт геймсмастера: короткие блоки на экране, полные списки — за кнопками.
-// Публичная, чтобы портал мог перерисовать лист после перехода (см.
-// portals.cpp).
+// Лист персонажа — единая точка отрисовки для /character, устаревших
+// inline-кнопок (sh:sheet в старых чатах) и перерисовки после портала
+// (portals.cpp). По ТЗ лист короткий (имя, класс, мир, уровень, мана,
+// кошелёк) и БЕЗ inline-клавиатуры: разделы — reply-меню персонажа
+// ([Навыки]/[Заклинания]/…), кошелёк и вещи — [Инвентарь].
 void sendSheet(TgBot::Bot& tg, game::CharacterService& chars,
                const repository::Catalog& cat, std::int64_t chatId) {
     const auto sheet = chars.activeSheet(chatId);
@@ -489,27 +485,8 @@ void sendSheet(TgBot::Bot& tg, game::CharacterService& chars,
             "/newchar.");
         return;
     }
-    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
-    keyboard->inlineKeyboard.push_back(
-        {cbButton("sh:inv", "🎒 Вещи"), cbButton("sk:list:0", "📚 Навыки")});
-    keyboard->inlineKeyboard.push_back(
-        {cbButton("sh:spells", "✨ Заклинания"),
-         cbButton("sh:artifacts", "💎 Артефакты")});
-    keyboard->inlineKeyboard.push_back(
-        {cbButton("sh:army", "🐎 Армия"), cbButton("tp:list", "🚪 Портал")});
-    // Что осталось в других мирах — отдельная кнопка на каждый мир.
-    if (!sheet->elsewhere.empty()) {
-        std::vector<TgBot::InlineKeyboardButton::Ptr> nav;
-        for (const model::ElsewhereWorld& entry : sheet->elsewhere)
-            nav.push_back(cbButton(
-                "sh:else:" + std::to_string(entry.worldId),
-                "🌍 " + (entry.worldId == 0
-                             ? std::string("вне мира")
-                             : views::worldName(cat, entry.worldId))));
-        keyboard->inlineKeyboard.push_back(nav);
-    }
-    tg.getApi().sendMessage(chatId, views::sheetCard(cat, *sheet), nullptr,
-                            nullptr, keyboard);
+    tg.getApi().sendMessage(chatId, views::sheetCard(cat, *sheet),
+                            nullptr);
 }
 
 void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
@@ -537,7 +514,9 @@ void registerCharacter(CommandBus& bus, TgBot::Bot& tg,
                     sendSheet(tg, chars, cat, message->chat->id);
                 });
 
-    // Возврат к листу из вложенных экранов (список навыков, карточка навыка).
+    // Возврат к листу: новых кнопок «← К листу» бот не отправляет, но в
+    // старых чатах такие inline-кнопки остались — нажатие показывает
+    // короткий лист (без inline-клавиатуры).
     bus.callback("sh:sheet",
                  [&tg, &chars, &cat](TgBot::CallbackQuery::Ptr query) {
                      sendSheet(tg, chars, cat,

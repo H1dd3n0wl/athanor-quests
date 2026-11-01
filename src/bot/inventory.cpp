@@ -195,8 +195,7 @@ void sendInventory(TgBot::Bot& tg, const repository::Catalog& cat,
     if (!hasLoose) text << "  пусто (выдать: /give)\n";
 
     keyboard->inlineKeyboard.push_back(
-        {cbButton("sh:artifacts", "💎 Артефакты"),
-         cbButton("sh:sheet", "← К листу")});
+        {cbButton("sh:artifacts", "💎 Артефакты")});
     tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
 }
 
@@ -219,7 +218,6 @@ void showInventoryText(TgBot::Bot& tg, repository::CharacterDao& dao,
 void handleNoteInput(TgBot::Bot& tg, SessionStore& sessions,
                      repository::CharacterDao& dao,
                      game::CharacterService& chars,
-                     const repository::Catalog& cat,
                      TgBot::Message::Ptr message) {
     const std::int64_t chatId = message->chat->id;
     Session& session = sessions.forUser(chatId);

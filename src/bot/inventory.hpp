@@ -31,7 +31,6 @@ void showInventoryText(TgBot::Bot& tg, repository::CharacterDao& dao,
 void handleNoteInput(TgBot::Bot& tg, SessionStore& sessions,
                      repository::CharacterDao& dao,
                      game::CharacterService& chars,
-                     const repository::Catalog& cat,
                      TgBot::Message::Ptr message);
 
 }  // namespace bot::inv

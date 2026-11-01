@@ -154,6 +154,20 @@ bool lastTextContains(const FakeTelegram& tg, const std::string& part) {
     return text && text->find(part) != std::string::npos;
 }
 
+// Линейка любых отправленных сообщений (последний экран затёрт ответами).
+bool anyTextContains(const FakeTelegram& tg, const std::string& part) {
+    for (const Reply& reply : tg.log())
+        if (!reply.text.empty() &&
+            reply.text.find(part) != std::string::npos)
+            return true;
+    return false;
+}
+
+// Последнее отправленное сообщение вообще без inline-клавиатуры?
+bool lastMessageInlineFree(const FakeTelegram& tg) {
+    return tg.log().empty() || tg.log().back().markup.empty();
+}
+
 // Первое callback_data с данным префиксом на последнем экране кнопок.
 std::optional<std::string> firstButton(const FakeTelegram& tg,
                                        const std::string& prefix) {
@@ -308,11 +322,46 @@ int main() {
 
     // ----------------- Этап C: навигация и инвентарь -----------------------
     std::cout << "== Этап C: навигация по меню ==\n";
+
+    // Короткий лист (/character): шапка + кошелёк, без inline-клавиатуры.
+    std::cout << "  (лист /character)\n";
+    type("/character");
+    check(lastTextContains(fake, "🎭 «Сим-Персонаж»") &&
+              lastTextContains(fake, "Мана") && lastTextContains(fake, "рр"),
+          "лист: имя, класс/мир, уровень, мана, кошелёк (Атанор — рр)");
+    check(!lastTextContains(fake, "Экипировка") &&
+              !lastTextContains(fake, "Вещи") &&
+              !lastTextContains(fake, "Заклинания") &&
+              !lastTextContains(fake, "Артефакты") &&
+              !lastTextContains(fake, "Армия"),
+          "лист короткий: без разделов вещей/навыков/… ");
+    check(lastMessageInlineFree(fake),
+          "лист без inline-клавиатуры при любом способе вывода");
+    // Устаревшая inline-кнопка «К листу» из старого чата — тот же короткий
+    // лист (или поиск навыка/карточки не тянут клавиатуру).
+    press("sh:sheet");
+    check(lastMessageInlineFree(fake) &&
+              lastTextContains(fake, "🎭 «Сим-Персонаж»"),
+          "sh:sheet (старая кнопка) — короткий лист без клавиатуры");
+    check(!anyTextContains(fake, "К листу"),
+          "новых кнопок «К листу» бот не отправляет вовсе");
+
+    // [Навыки]: сводка + «все изученные навыки» inline-кнопками.
     type("Навыки");
-    check(lastTextContains(fake, "Сим-Персонаж") &&
-              std::find(replyKeyboardOf(fake).begin(), replyKeyboardOf(fake).end(),
+    check(anyTextContains(fake, "Сим-Персонаж") &&
+              std::find(replyKeyboardOf(fake).begin(),
+                        replyKeyboardOf(fake).end(),
                         std::string("Обучение")) != replyKeyboardOf(fake).end(),
           "[Навыки]: сводка + клавиатура [Обучение]/[Назад]");
+    const std::optional<std::string> skillButton =
+        firstButton(fake, "sk:card:");
+    check(skillButton.has_value(),
+          "[Навыки]: inline-клавиатура со всеми изученными навыками");
+    if (skillButton) {
+        press(*skillButton);
+        check(lastTextContains(fake, "Ступени"),
+              "кнопка навыка открывает карточку (лестница)");
+    }
 
     type("Назад");
     check(lastTextContains(fake, "Меню персонажа"),
@@ -361,7 +410,7 @@ int main() {
     type("Навыки");
     check(!lastTextContains(fake, "Не понял"),
           "«Навыки» после рестарта работает (восстановление меню)");
-    check(lastTextContains(fake, "Сим-Персонаж"),
+    check(anyTextContains(fake, "Сим-Персонаж"),
           "…и показывает сводку активного персонажа");
 
     type("Назад");

@@ -47,7 +47,7 @@ void handleMenuText(TgBot::Bot& tg, SessionStore& sessions,
         return;
     }
     if (session.awaiting == Input::InventoryNote) {
-        inv::handleNoteInput(tg, sessions, dao, chars, cat, message);
+        inv::handleNoteInput(tg, sessions, dao, chars, message);
         return;
     }
     if (session.awaiting != Input::None) {

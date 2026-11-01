@@ -11,10 +11,6 @@ namespace bot::views {
 
 namespace {
 
-// Разделитель блоков листа — как линии в учёте гейммастера
-// (diagrams/template.txt).
-constexpr const char* kRule = "──────────────";
-
 std::string worldName(const repository::Catalog& cat, int worldId) {
     const model::World* w = repository::byId(cat.worlds, cat.worldIdx, worldId);
     return w ? w->name : "—";
@@ -82,20 +78,6 @@ std::string namesOf(const std::vector<T>& vec,
     return out.empty() ? "—" : out;
 }
 
-// Перечисление через запятую с обрезкой: не больше limit имён, дальше
-// «… +N» (полные списки — на экранах разделов).
-std::string joinCapped(const std::vector<std::string>& names,
-                       std::size_t limit) {
-    const std::size_t shown = std::min(names.size(), limit);
-    std::string out;
-    for (std::size_t i = 0; i < shown; ++i) {
-        if (i) out += ", ";
-        out += names[i];
-    }
-    if (names.size() > shown)
-        out += " … +" + std::to_string(names.size() - shown);
-    return out;
-}
 
 std::string rarityName(const repository::Catalog& cat, int rarityId) {
     const model::Rarity* rarity =
@@ -146,55 +128,6 @@ int branchOrderOf(const model::CharacterSheet& sheet,
     return *skill.classId == sheet.character.classId.value_or(0)
                ? 0
                : 100 + *skill.classId;
-}
-
-std::string branchTitleOf(const repository::Catalog& cat,
-                          const model::Skill& skill,
-                          const model::World* pseudonor) {
-    if (pseudonor && skill.worldId == pseudonor->id) return pseudonor->name;
-    if (skill.classId) return className(cat, skill.classId);
-    return worldName(cat, skill.worldId);
-}
-
-// Строка навыков одной ветки: заголовок и имена через запятую.
-struct SkillGroup {
-    int order = 0;
-    std::string title;
-    std::vector<int> ids;
-};
-
-// Свёрнутые навыки листа, разложенные по группам: обычные — по веткам,
-// дополнительные — по мирам в конце (как «Допы:» в учёте гейммастера).
-std::vector<SkillGroup> skillGroups(const repository::Catalog& cat,
-                                    const model::CharacterSheet& sheet,
-                                    const game::SkillFamilies& families) {
-    const std::vector<int> shown = collapsedSkills(cat, sheet, families);
-    const model::World* pseudonor = pseudonorWorld(cat);
-    const model::SkillType* additional = nullptr;
-    for (const auto& type : cat.skillTypes)
-        if (type.name == "Дополнительный") additional = &type;
-
-    std::vector<SkillGroup> groups;
-    std::map<int, std::vector<int>> extras;  // мир -> дополнительные навыки
-    for (const int id : shown) {
-        const model::Skill* skill =
-            repository::byId(cat.skills, cat.skillIdx, id);
-        if (!skill) continue;
-        if (additional && skill->typeId == additional->id) {
-            extras[skill->worldId].push_back(id);
-            continue;
-        }
-        const int order = branchOrderOf(sheet, *skill, pseudonor);
-        if (groups.empty() || groups.back().order != order)
-            groups.push_back({order, branchTitleOf(cat, *skill, pseudonor), {}});
-        groups.back().ids.push_back(id);
-    }
-    // Дополнительные — после основных, по миру (Атанор раньше Псевдонора).
-    for (auto& [worldId, ids] : extras)
-        groups.push_back({2000 + worldId,
-                          "Дополнительные (" + worldLabel(cat, worldId) + ")",
-                          std::move(ids)});
-    return groups;
 }
 
 // Стоимость заклинания в мане одной строкой.
@@ -273,156 +206,12 @@ std::string moneyBlock(const repository::Catalog& cat,
     return out.str();
 }
 
-std::string equipmentBlock(const repository::Catalog& cat,
-                           const model::CharacterSheet& sheet) {
-    if (sheet.equipment.empty()) return "🎒 Экипировка: ничего не надето.";
-    std::string out = "🎒 Экипировка: ";
-    bool first = true;
-    for (const auto& [slotId, instanceId] : sheet.equipment) {
-        const model::ItemInstance* item = sheet.findItem(instanceId);
-        if (!first) out += " · ";
-        first = false;
-        out += item ? itemName(cat, item->templateId) : std::string("?");
-        out += " (";
-        out += slotName(cat, slotId);
-        out += ")";
-    }
-    return out;
-}
 
-std::string itemsBlock(const repository::Catalog& cat,
-                       const model::CharacterSheet& sheet,
-                       std::size_t limit) {
-    std::vector<std::string> names;
-    int loose = 0;
-    for (const ItemGroup& group : groupItems(cat, sheet)) {
-        int count = 0;
-        for (const int instanceId : group.instanceIds)
-            if (!sheet.isEquipped(instanceId)) ++count;
-        if (count == 0) continue;  // всё надето — это строка экипировки
-        loose += count;
-        std::string name = itemName(cat, group.templateId);
-        if (count > 1) name += " ×" + std::to_string(count);
-        names.push_back(std::move(name));
-    }
-    if (names.empty()) return "📦 Вещи: —";
-    return "📦 Вещи (" + std::to_string(loose) + "): " +
-           joinCapped(names, limit);
-}
 
-std::string spellsBlock(const repository::Catalog& cat,
-                        const model::CharacterSheet& sheet,
-                        std::size_t limit) {
-    if (sheet.spellIds.empty()) return "✨ Заклинания: —";
-    std::vector<std::string> names;
-    names.reserve(sheet.spellIds.size());
-    for (const int id : sheet.spellIds) {
-        const model::Spell* spell =
-            repository::byId(cat.spells, cat.spellIdx, id);
-        names.push_back(spell ? spell->name : std::string("?"));
-    }
-    return "✨ Заклинания (" + std::to_string(names.size()) + "): " +
-           joinCapped(names, limit);
-}
 
-std::string artifactsBlock(const repository::Catalog& cat,
-                           const model::CharacterSheet& sheet,
-                           std::size_t limit) {
-    if (sheet.artifactIds.empty()) return "💎 Артефакты: —";
-    // Надетые помечаются слотом, свободные — без пометки: «не надет» на
-    // каждой строке только засоряет лист (подробности — /artifacts).
-    std::map<int, int> wornByArtifact;  // artifact_id -> slot_id
-    for (const auto& [slotId, artifactId] : sheet.artifactSlots)
-        wornByArtifact[artifactId] = slotId;
 
-    std::vector<std::string> names;
-    names.reserve(sheet.artifactIds.size());
-    for (const int id : sheet.artifactIds) {
-        const model::Artifact* artifact =
-            repository::byId(cat.artifacts, cat.artifactIdx, id);
-        std::string name = artifact ? artifact->name : std::string("?");
-        if (const auto it = wornByArtifact.find(id);
-            it != wornByArtifact.end())
-            name += " (" + artifactSlotName(cat, it->second) + ")";
-        names.push_back(std::move(name));
-    }
-    return "💎 Артефакты (" + std::to_string(names.size()) + "): " +
-           joinCapped(names, limit);
-}
 
-std::string armyBlock(const repository::Catalog& cat,
-                      const model::CharacterSheet& sheet,
-                      std::size_t limit) {
-    if (sheet.horseIds.empty()) return "🐎 Армия: —";
-    std::vector<std::string> names;
-    names.reserve(sheet.horseIds.size());
-    for (const int id : sheet.horseIds) {
-        const model::Horse* horse =
-            repository::byId(cat.horses, cat.horseIdx, id);
-        names.push_back(horse ? horse->name : std::string("?"));
-    }
-    return "🐎 Армия (" + std::to_string(names.size()) + "): " +
-           joinCapped(names, limit);
-}
 
-std::string elsewhereBlock(const repository::Catalog& cat,
-                           const model::CharacterSheet& sheet) {
-    std::ostringstream out;
-    for (const model::ElsewhereWorld& entry : sheet.elsewhere) {
-        std::vector<std::string> parts;
-        if (!entry.items.empty())
-            parts.push_back(count(static_cast<int>(entry.items.size()),
-                                  "вещь", "вещи", "вещей"));
-        if (!entry.artifactIds.empty())
-            parts.push_back(count(static_cast<int>(entry.artifactIds.size()),
-                                  "артефакт", "артефакта", "артефактов"));
-        if (!entry.horseIds.empty())
-            parts.push_back(count(static_cast<int>(entry.horseIds.size()),
-                                  "лошадь", "лошади", "лошадей"));
-        if (parts.empty()) continue;
-        if (out.tellp() > 0) out << "\n";
-        out << "🌍 " << worldLabel(cat, entry.worldId) << ": ";
-        for (std::size_t i = 0; i < parts.size(); ++i) {
-            if (i) out << " · ";
-            out << parts[i];
-        }
-    }
-    return out.str();
-}
-
-std::string skillsSection(const repository::Catalog& cat,
-                          const model::CharacterSheet& sheet,
-                          const game::SkillFamilies& families,
-                          std::size_t perGroup) {
-    const std::vector<int> shown = collapsedSkills(cat, sheet, families);
-    if (shown.empty()) return "📚 Навыки: —";
-
-    // «Семейство» в шапке — только ступенчатые линии; одиночные навыки
-    // считаются навыками, а не строками, чтобы шапка не путала.
-    int familyLines = 0;
-    for (const int id : shown)
-        if (families.sizeOf(id) > 1) ++familyLines;
-
-    std::ostringstream out;
-    // В скобках — сколько всего изучено (до схлопывания), ниже по строке
-    // на семейство: так видно и полноту, и компактность.
-    out << "📚 Навыки (" << sheet.skillIds.size() << ")";
-    // «ступени схлопнуты» — только если схлопывать действительно есть что.
-    if (familyLines > 0) out << " · ступени схлопнуты";
-
-    for (const SkillGroup& group : skillGroups(cat, sheet, families)) {
-        if (group.ids.empty()) continue;
-        std::vector<std::string> names;
-        names.reserve(group.ids.size());
-        for (const int id : group.ids) {
-            const model::Skill* skill =
-                repository::byId(cat.skills, cat.skillIdx, id);
-            names.push_back(skill ? skill->name : std::string("?"));
-        }
-        out << "\n" << group.title << "\n  " << joinCapped(names, perGroup);
-    }
-    return out.str();
-}
 
 std::vector<int> collapsedSkills(const repository::Catalog& cat,
                                  const model::CharacterSheet& sheet,
@@ -798,45 +587,16 @@ std::string elsewhereScreen(const repository::Catalog& cat,
 
 std::string sheetCard(const repository::Catalog& cat,
                       const model::CharacterSheet& sheet) {
-    const game::SkillFamilies families(cat);
-    return sheetCard(cat, sheet, families);
-}
-
-std::string sheetCard(const repository::Catalog& cat,
-                      const model::CharacterSheet& sheet,
-                      const game::SkillFamilies& families) {
     const model::Character& ch = sheet.character;
     std::ostringstream out;
-    out << "🎭 «" << ch.name << "» · " << className(cat, ch.classId) << " · "
-        << worldName(cat, ch.worldId) << "\n";
-    out << "Ур. " << ch.level << " · Совершенствование "
-        << game::ClassRules::perfectionLevel(sheet, cat) << " · Мана "
-        << ch.mana << "/" << sheet.maxMana() << " "
+    out << "🎭 «" << ch.name << "»\n";
+    out << className(cat, ch.classId) << " · " << worldName(cat, ch.worldId)
+        << " · Ур. " << ch.level << "\n";
+    out << "🪄 Мана " << ch.mana << "/" << sheet.maxMana() << " "
         << manaBar(ch.mana, sheet.maxMana()) << "\n";
-    out << moneyBlock(cat, sheet) << "\n";
-    if (!sheet.branchPoints.empty()) {
-        out << "🎯 Очки:";
-        for (const auto& [classId, spent] : sheet.branchPoints)
-            out << " " << className(cat, classId) << " " << spent << "/"
-                << game::ClassRules::pointPool(classId);
-        out << "\n";
-    }
+    out << moneyBlock(cat, sheet);
     if (sheet.pendingCircleChoice)
-        out << "Нужно выбрать начальный круг магии (шаг создания).\n";
-
-    out << kRule << "\n";
-    out << equipmentBlock(cat, sheet) << "\n";
-    out << itemsBlock(cat, sheet) << "\n";
-    out << kRule << "\n";
-    out << skillsSection(cat, sheet, families) << "\n";
-    out << kRule << "\n";
-    out << spellsBlock(cat, sheet) << "\n";
-    out << artifactsBlock(cat, sheet) << "\n";
-    out << armyBlock(cat, sheet) << "\n";
-    if (const std::string elsewhere = elsewhereBlock(cat, sheet);
-        !elsewhere.empty()) {
-        out << kRule << "\n" << elsewhere;
-    }
+        out << "\nНужно выбрать начальный круг магии (шаг создания).";
     return out.str();
 }
 

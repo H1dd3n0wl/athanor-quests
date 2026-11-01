@@ -81,8 +81,7 @@ void sendArtifacts(TgBot::Bot& tg, const repository::Catalog& cat,
     if (!hasFree)
         text << "  нет (выдача ГМ: /artifacts <id или название>)\n";
 
-    keyboard->inlineKeyboard.push_back(
-        {cbButton("sh:inv", "🎒 Вещи"), cbButton("sh:sheet", "← К листу")});
+    keyboard->inlineKeyboard.push_back({cbButton("sh:inv", "🎒 Вещи")});
     tg.getApi().sendMessage(chatId, text.str(), nullptr, nullptr, keyboard);
 }
 
