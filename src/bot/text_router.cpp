@@ -1,6 +1,9 @@
 #include "text_router.hpp"
 
 #include "keyboards.hpp"
+
+#include <algorithm>
+#include <iterator>
 #include "training.hpp"
 #include "character.hpp"
 #include "inventory.hpp"
@@ -24,6 +27,14 @@ constexpr const char* kMenuArtifacts = "Артефакты";
 constexpr const char* kMenuTraining = "Обучение";
 constexpr const char* kMenuBack = "Назад";
 
+// Все тексты кнопок reply-клавиатур: используются при проверке
+// идемпотентности (см. handleMenuText).
+const char* const kMenuButtons[] = {
+    kMenuCharacter, kMenuInventory, kMenuWiki,     kMenuTravel,
+    kMenuSkills,    kMenuSpells,    kMenuEquipment, kMenuArtifacts,
+    kMenuTraining,  kMenuBack,
+};
+
 }  // namespace
 
 void handleMenuText(TgBot::Bot& tg, SessionStore& sessions,
@@ -33,31 +44,42 @@ void handleMenuText(TgBot::Bot& tg, SessionStore& sessions,
                     const repository::Catalog& cat,
                     TgBot::Message::Ptr message) {
     Session& session = sessions.forUser(message->chat->id);
-    if (session.awaiting == Input::SearchQuery) {
-        wiki::showSearchResults(tg, sessions, cat, message->chat->id,
-                                message->text.value_or(""));
+    const std::int64_t chatId = message->chat->id;
+    const std::string text = message->text.value_or("");
+
+    // Кнопки reply-меню отрабатывают идемпотентно: текст всегда навигация,
+    // а не ввод данных (иначе повторное нажатие [Обучение] во время
+    // ожидания названия навыка уходило в поиск по справочнику). Активное
+    // ожидание ввода кнопка отменяет: /search, имя персонажа, обучение и
+    // заметка — всё продолжится заново повторным нажатием источника.
+    const bool menuButton =
+        std::find_if(std::begin(kMenuButtons), std::end(kMenuButtons),
+                     [&text](const char* title) {
+                         return text == title;
+                     }) != std::end(kMenuButtons);
+    if (menuButton) session.awaiting = Input::None;
+
+    if (!menuButton && session.awaiting == Input::SearchQuery) {
+        wiki::showSearchResults(tg, sessions, cat, chatId, text);
         return;
     }
-    if (session.awaiting == Input::CharName) {
+    if (!menuButton && session.awaiting == Input::CharName) {
         chars::handleNameInput(tg, sessions, cat, message);
         return;
     }
-    if (session.awaiting == Input::TrainQuery) {
+    if (!menuButton && session.awaiting == Input::TrainQuery) {
         train::handleTrainQueryInput(tg, sessions, cat, message);
         return;
     }
-    if (session.awaiting == Input::InventoryNote) {
+    if (!menuButton && session.awaiting == Input::InventoryNote) {
         inv::handleNoteInput(tg, sessions, dao, chars, message);
         return;
     }
-    if (session.awaiting != Input::None) {
-        CommandBus::reply(tg, message->chat->id,
+    if (!menuButton && session.awaiting != Input::None) {
+        CommandBus::reply(tg, chatId,
                           "Ожидание ввода ещё не подключено.");
         return;
     }
-
-    const std::int64_t chatId = message->chat->id;
-    const std::string text = message->text.value_or("");
 
     // --- Reply-меню активного персонажа (Screen::CharacterMenu) ---------
     if (session.screen == Screen::CharacterMenu) {
