@@ -14,25 +14,21 @@ namespace bot::wiki {
 
 namespace {
 
-// Коды категорий в колбэк-данных ("wiki:cat:<code>:<page>"). label —
-// подпись inline-кнопки в меню поиска (строчная, как принято у кнопок
-// выбора категории поиска: «предметы», «навыки», …).
+// Коды категорий в колбэк-данных ("wiki:cat:<code>:<page>", "wcat:<code>").
+// Массив constexpr, а не unordered_map: порядок перебора задаёт порядок
+// рядов inline-кнопок (меню поиска, сводка результатов) — map его не
+// гарантирует, а findCategory по 9 элементам копеечный.
 struct Category {
     const char* code;   // "items", ...
     const char* title;  // «Предметы»
-    const char* label;  // «предметы»
 };
 
 constexpr Category kCategories[] = {
-    {"items", "Предметы", "предметы"},
-    {"skills", "Навыки", "навыки"},
-    {"spells", "Заклинания", "заклинания"},
-    {"creatures", "Существа", "существа"},
-    {"fractions", "Фракции", "фракции"},
-    {"horses", "Лошади", "лошади"},
-    {"stones", "Камни", "камни"},
-    {"potions", "Зелья", "зелья"},
-    {"artifacts", "Артефакты", "артефакты"},
+    {"items", "Предметы"},   {"skills", "Навыки"},
+    {"spells", "Заклинания"}, {"creatures", "Существа"},
+    {"fractions", "Фракции"}, {"horses", "Лошади"},
+    {"stones", "Камни"},     {"potions", "Зелья"},
+    {"artifacts", "Артефакты"},
 };
 
 // Категория по коду (nullptr, если код устарел).
@@ -287,7 +283,7 @@ void startSearch(TgBot::Bot& tg, SessionStore& sessions,
     std::vector<std::shared_ptr<TgBot::InlineKeyboardButton>> row;
     for (const Category& category : kCategories) {
         row.push_back(cbButton("wcat:" + std::string(category.code),
-                               category.label));
+                               category.title));
         if (row.size() == 3) {
             keyboard->inlineKeyboard.push_back(row);
             row.clear();
