@@ -40,11 +40,18 @@ std::string optionalLine(const std::string& label, const std::string& value) {
     return value.empty() ? "" : "\n" + label + ": " + value;
 }
 
-// Цена: «100 рр» или «не продаётся».
-std::string costLine(const std::optional<int>& cost,
-                     const std::string& costStatus) {
-    if (cost) return std::to_string(*cost) + " (" + costStatus + ")";
-    return "не продаётся";
+// Цена предмета/лошади: сначала cost_status — при «normal» выводим сумму
+// с валютой мира(world_id): Атанор — рр, Псевдонор и прочие — сс; иначе
+// выводим саму пометку («Не продается», «Договорная цена», …).
+std::string costLine(const repository::Catalog& cat,
+                     const std::optional<int>& cost,
+                     const std::string& costStatus, int worldId) {
+    if (!costStatus.empty() && costStatus != "normal") return costStatus;
+    if (!cost) return "не продаётся";
+    const model::World* world =
+        repository::byId(cat.worlds, cat.worldIdx, worldId);
+    const bool athanor = world && world->name == "Атанор";
+    return std::to_string(*cost) + (athanor ? " рр" : " сс");
 }
 
 }  // namespace
@@ -80,7 +87,7 @@ std::string itemCard(const repository::Catalog& cat,
     std::ostringstream out;
     out << item.name << " [" << worldName(cat, item.worldId) << ", "
         << rarityName(cat, item.rarityId) << "]\n";
-    out << "Цена: " << costLine(item.cost, item.costStatus);
+    out << "Цена: " << costLine(cat, item.cost, item.costStatus, item.worldId);
     if (item.equipmentTypeId) {
         const model::EquipmentType* type = repository::byId(
             cat.equipmentTypes, cat.equipmentTypeIdx, *item.equipmentTypeId);
@@ -178,7 +185,8 @@ std::string horseCard(const repository::Catalog& cat,
     std::ostringstream out;
     out << horse.name << " [" << worldName(cat, horse.worldId) << ", "
         << rarityName(cat, horse.rarityId) << "]\n";
-    out << "Цена: " << costLine(horse.cost, horse.costStatus) << "\n";
+    out << "Цена: " << costLine(cat, horse.cost, horse.costStatus,
+                                horse.worldId) << "\n";
     out << optionalLine("Стихии", elementsLine(cat, horse.elementIds));
     out << optionalLine("Описание", horse.description);
     return out.str();

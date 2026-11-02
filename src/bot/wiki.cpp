@@ -14,27 +14,35 @@ namespace bot::wiki {
 
 namespace {
 
-// Коды категорий в колбэк-данных ("wiki:cat:<code>:<page>").
+// Коды категорий в колбэк-данных ("wiki:cat:<code>:<page>"). label —
+// подпись inline-кнопки в меню поиска (строчная, как принято у кнопок
+// выбора категории поиска: «предметы», «навыки», …).
 struct Category {
     const char* code;   // "items", ...
     const char* title;  // «Предметы»
+    const char* label;  // «предметы»
 };
 
 constexpr Category kCategories[] = {
-    {"items", "Предметы"},   {"skills", "Навыки"},
-    {"spells", "Заклинания"}, {"creatures", "Существа"},
-    {"fractions", "Фракции"}, {"horses", "Лошади"},
-    {"stones", "Камни"},     {"potions", "Зелья"},
-    {"artifacts", "Артефакты"},
+    {"items", "Предметы", "предметы"},
+    {"skills", "Навыки", "навыки"},
+    {"spells", "Заклинания", "заклинания"},
+    {"creatures", "Существа", "существа"},
+    {"fractions", "Фракции", "фракции"},
+    {"horses", "Лошади", "лошади"},
+    {"stones", "Камни", "камни"},
+    {"potions", "Зелья", "зелья"},
+    {"artifacts", "Артефакты", "артефакты"},
 };
 
-constexpr std::size_t kPageSize = 8;  // строк списка на странице
-
+// Категория по коду (nullptr, если код устарел).
 const Category* findCategory(const std::string& code) {
-    for (const Category& cat : kCategories)
-        if (code == cat.code) return &cat;
+    for (const Category& category : kCategories)
+        if (code == category.code) return &category;
     return nullptr;
 }
+
+constexpr std::size_t kPageSize = 8;  // строк списка на странице
 
 // Строки списка одной категории из результатов последнего запроса.
 std::vector<std::string> categoryLines(const repository::Catalog& cat,
@@ -271,9 +279,26 @@ void startSearch(TgBot::Bot& tg, SessionStore& sessions,
                  std::int64_t chatId) {
     Session& session = sessions.forUser(chatId);
     session.awaiting = Input::SearchQuery;
-    CommandBus::reply(tg, chatId,
-                      "Введите запрос: ищу по названию и описанию во всех "
-                      "разделах энциклопедии.");
+    session.searchCategory = "";  // по умолчанию — вся энциклопедия
+
+    // Уточнение категории inline-кнопкой ("wcat:<code>"): нажатие
+    // перекидывает ждущий запрос внутрь одного раздела.
+    auto keyboard = std::make_shared<TgBot::InlineKeyboardMarkup>();
+    std::vector<std::shared_ptr<TgBot::InlineKeyboardButton>> row;
+    for (const Category& category : kCategories) {
+        row.push_back(cbButton("wcat:" + std::string(category.code),
+                               category.label));
+        if (row.size() == 3) {
+            keyboard->inlineKeyboard.push_back(row);
+            row.clear();
+        }
+    }
+    if (!row.empty()) keyboard->inlineKeyboard.push_back(row);
+    tg.getApi().sendMessage(
+        chatId,
+        "Введите запрос для поиска по всей энциклопедии или уточните "
+        "категорию поиска.",
+        nullptr, nullptr, keyboard);
 }
 
 void registerWiki(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
@@ -281,6 +306,30 @@ void registerWiki(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
     bus.command("search", [&tg, &sessions](TgBot::Message::Ptr message) {
         startSearch(tg, sessions, message->chat->id);
     });
+
+    // Выбор категории в меню поиска: следующие запросы ищутся только в
+    // выбранном разделе (см. Session::searchCategory).
+    bus.callback("wcat:",
+                 [&tg, &sessions](TgBot::CallbackQuery::Ptr query) {
+                     const std::int64_t chatId = CommandBus::chatIdOf(query);
+                     const std::string& data = query->data.value_or("");
+                     // "wcat:" — 5 символов, дальше код категории.
+                     const Category* category =
+                         findCategory(data.substr(5));
+                     if (!category) {
+                         CommandBus::reply(tg, chatId,
+                                           "Категория устарела (старая "
+                                           "кнопка).");
+                         return;
+                     }
+                     Session& session = sessions.forUser(chatId);
+                     session.searchCategory = category->code;
+                     session.awaiting = Input::SearchQuery;
+                     CommandBus::reply(
+                         tg, chatId,
+                         "Поиск по категории «" + std::string(category->title)
+                             + "»: введите запрос.");
+                 });
 
     bus.callback("wiki:cat:",
                  [&tg, &sessions, &cat](TgBot::CallbackQuery::Ptr query) {
@@ -351,6 +400,17 @@ void showSearchResults(TgBot::Bot& tg, SessionStore& sessions,
     session.lastQuery = query;
     session.awaiting = Input::None;
     session.screen = Screen::Main;
+    // Категория, выбранная кнопкой меню поиска: результаты ищутся только
+    // в ней (страница категории уже фильтруется по lastQuery). После
+    // выдачи сбрасываем — дальнейшие запросы идут по всей энциклопедии
+    // (навигация по категории продолжит работать через wiki:cat по
+    // lastQuery).
+    if (!session.searchCategory.empty()) {
+        const std::string code = session.searchCategory;
+        session.searchCategory.clear();
+        sendCategoryPage(tg, sessions, cat, chatId, code, 0);
+        return;
+    }
     sendSummary(tg, sessions, cat, chatId);
 }
 

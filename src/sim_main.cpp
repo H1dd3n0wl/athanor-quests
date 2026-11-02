@@ -178,6 +178,18 @@ std::size_t callsSince(const FakeTelegram& tg, std::size_t before,
     return out;
 }
 
+// Текст в любом сообщении, отправленном после момента before: page-ответы
+// шлют список и носитель клавиатуры двумя сообщениями — «Последнее
+// сообщение» здесь не подходит.
+bool anyTextSince(const FakeTelegram& tg, std::size_t before,
+                  const std::string& part) {
+    for (std::size_t i = before; i < tg.log().size(); ++i)
+        if (!tg.log()[i].text.empty() &&
+            tg.log()[i].text.find(part) != std::string::npos)
+            return true;
+    return false;
+}
+
 // Первое callback_data с данным префиксом на последнем экране кнопок.
 std::optional<std::string> firstButton(const FakeTelegram& tg,
                                        const std::string& prefix) {
@@ -412,8 +424,11 @@ int main() {
           "[🎓 Обучение] на своде — ожидание названия (/train)");
 
     type("Назад");
-    check(lastTextContains(fake, "Меню персонажа"),
-          "[Назад]: ответ в меню персонажа");
+    check(lastTextContains(fake, "Главное меню") &&
+              std::find(replyKeyboardOf(fake).begin(),
+                        replyKeyboardOf(fake).end(),
+                        std::string("Помощь")) != replyKeyboardOf(fake).end(),
+          "[Назад]: всегда главное меню (+ клавиатура главного)");
 
     // Идемпотентность текстов меню при ожидании ввода: «Обучение» (ярлык
     // флоу /train) повторно — тот же запрос на ввод, а не поиск «Обучение»
@@ -427,8 +442,9 @@ int main() {
               !lastTextContains(fake, "не найдено"),
           "[Обучение] повторно — идемпотентный запрос, не поиск");
     type("Назад");
-    check(lastTextContains(fake, "Меню персонажа"),
-          "[Назад] во время ожидания — отмена и назад");
+    check(lastTextContains(fake, "Главное меню") &&
+              !lastTextContains(fake, "не найдено"),
+          "[Назад] во время ожидания — отмена и главное меню");
     type("Несуществующий навык");
     check(lastTextContains(fake, "Не понял") &&
               !lastTextContains(fake, "Что-то пошло"),
@@ -453,6 +469,48 @@ int main() {
             pqxx::params("Корова Джима, заслужил пайку"))[0][0].as<int>();
         check(notes == 1, "запись V7 в БД, привязана к миру персонажа");
     }
+
+    // [Справочник]: меню поиска с уточнением категории (9 inline-кнопок).
+    type("Справочник");
+    check(lastTextContains(fake,
+                           "Введите запрос для поиска по всей "
+                           "энциклопедии"),
+          "[Справочник]: меню поиска по энциклопедии");
+    check(firstButton(fake, "wcat:items").has_value() &&
+              firstButton(fake, "wcat:skills").has_value() &&
+              firstButton(fake, "wcat:spells").has_value() &&
+              firstButton(fake, "wcat:creatures").has_value() &&
+              firstButton(fake, "wcat:fractions").has_value() &&
+              firstButton(fake, "wcat:horses").has_value() &&
+              firstButton(fake, "wcat:stones").has_value() &&
+              firstButton(fake, "wcat:potions").has_value() &&
+              firstButton(fake, "wcat:artifacts").has_value(),
+          "[Справочник]: 9 inline-кнопок категорий");
+
+    // Кнопка категории однозначно задаёт, где ищем: следующий текст —
+    // запрос только внутри выбранного раздела.
+    press("wcat:items");
+    check(lastTextContains(fake, "Поиск по категории «Предметы»"),
+          "кнопка категории: ожидание запроса в категории");
+    const std::size_t queryMark = fake.log().size();
+    type("Меч");
+    check(anyTextSince(fake, queryMark, "Меч"),
+          "поиск в категории вернул предметы («Меч»)");
+    // Карточка предмета — валюта по world_id при cost_status normal.
+    const std::optional<std::string> itemCard = firstButton(fake, "wiki:card:items:");
+    if (itemCard) {
+        press(*itemCard);
+        check(lastTextContains(fake, "Цена:") &&
+                  !lastTextContains(fake, "normal"),
+              "карточка предмета: cost_status normal скрыт, валюта по миру");
+    }
+    // Возврат в меню поиска: клик по категории без запроса — снова ожидание.
+    type("Назад");
+    type("Справочник");
+    press("wcat:potions");
+    check(lastTextContains(fake, "Поиск по категории «Зелья»"),
+          "кнопка другой категории: категория поиска переключилась");
+    type("Назад");
 
     type("Путешествие");
     check(lastTextContains(fake, "Порталы"),

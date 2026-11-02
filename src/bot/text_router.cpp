@@ -39,6 +39,19 @@ const char* const kMenuButtons[] = {
 
 }  // namespace
 
+// [Назад] в ЛЮБОМ сценарии возвращает в главное меню и сбрасывает
+// состояние диалога: экран, ожидания ввода, черновики создания,
+// выбор категории поиска и обучения.
+void gotoMainMenu(Session& session) {
+    session.screen = Screen::Main;
+    session.awaiting = Input::None;
+    session.newCharName.clear();
+    session.newCharWorldId = 0;
+    session.trainSkillId = 0;
+    session.searchCategory.clear();
+    session.lastQuery.clear();
+}
+
 void handleMenuText(TgBot::Bot& tg, SessionStore& sessions,
                     game::CharacterService& chars,
                     game::TravelService& travel,
@@ -126,13 +139,13 @@ void handleMenuText(TgBot::Bot& tg, SessionStore& sessions,
             train::startTraining(tg, sessions, chatId);
             return;
         }
-        if (text == kMenuBack) {
-            // Возврат в предыдущее меню — меню персонажа.
-            session.screen = Screen::CharacterMenu;
-            CommandBus::reply(tg, chatId, "Меню персонажа.",
-                              characterMenuKeyboard());
-            return;
-        }
+    }
+    // [Назад] в любом экране (CharacterMenu/SkillsMenu/…): главное меню
+    // со сбросом состояния (см. gotoMainMenu).
+    if (text == kMenuBack) {
+        gotoMainMenu(session);
+        CommandBus::reply(tg, chatId, "Главное меню.", mainMenuKeyboard());
+        return;
     }
 
     // --- Главное reply-меню ---------------------------------------------
@@ -170,10 +183,10 @@ void handleMenuText(TgBot::Bot& tg, SessionStore& sessions,
         // «Обучение» из главного меню при живом персонаже — общий поток /train.
         train::startTraining(tg, sessions, chatId);
     } else if (text == kMenuBack) {
-        // «Назад» из главного меню — повтор главного меню: reply-меню
-        // синхронизируется с тем, что осталось у клиента.
-        session.screen = Screen::Main;
-        CommandBus::reply(tg, chatId, "Вы в главном меню.", mainMenuKeyboard());
+        // «Назад» в главном меню — просто главное меню снова: reply-меню
+        // синхронизируется, состояние сбрасывается (gotoMainMenu).
+        gotoMainMenu(session);
+        CommandBus::reply(tg, chatId, "Главное меню.", mainMenuKeyboard());
     } else {
         CommandBus::reply(tg, chatId,
                           "Не понял. Разделы — кнопками, команды — /help; "
