@@ -1,6 +1,7 @@
 #include "views/sheet_view.hpp"
 
 #include "ClassRules.hpp"
+#include "templates/Fraction.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -344,6 +345,13 @@ std::string sheetCard(const repository::Catalog& cat,
     out << "🎭 «" << ch.name << "»\n";
     out << className(cat, ch.classId) << " · " << worldName(cat, ch.worldId)
         << " · Ур. " << ch.level << "\n";
+    // Фракция появляется после первого перехода к стране (смена страны
+    // или портал); до того персонаж «нейтрал» — строка не печатается.
+    if (ch.fractionId) {
+        const model::Fraction* fraction = repository::byId(
+            cat.fractions, cat.fractionIdx, *ch.fractionId);
+        if (fraction) out << "Фракция: " << fraction->name << "\n";
+    }
     out << "🪄 Мана " << ch.mana << "/" << sheet.maxMana() << " "
         << manaBar(ch.mana, sheet.maxMana()) << "\n";
     out << moneyBlock(cat, sheet);

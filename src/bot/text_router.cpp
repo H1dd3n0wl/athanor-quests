@@ -21,6 +21,8 @@ constexpr const char* kMenuCharacter = "Персонаж";
 constexpr const char* kMenuInventory = "Инвентарь";
 constexpr const char* kMenuWiki = "Справочник";
 constexpr const char* kMenuTravel = "Путешествие";
+constexpr const char* kMenuAthanor = "Атанор";
+constexpr const char* kMenuPseudonor = "Псевдонор";
 constexpr const char* kMenuSkills = "Навыки";
 constexpr const char* kMenuSpells = "Заклинания";
 constexpr const char* kMenuEquipment = "Экипировка";
@@ -33,15 +35,16 @@ constexpr const char* kMenuHelp = "Помощь";
 // идемпотентности (см. handleMenuText).
 const char* const kMenuButtons[] = {
     kMenuCharacter, kMenuInventory, kMenuWiki,     kMenuTravel,
-    kMenuSkills,    kMenuSpells,    kMenuEquipment, kMenuArtifacts,
-    kMenuTraining,  kMenuBack,      kMenuHelp,
+    kMenuAthanor,   kMenuPseudonor, kMenuSkills,   kMenuSpells,
+    kMenuEquipment, kMenuArtifacts, kMenuTraining, kMenuBack,
+    kMenuHelp,
 };
 
 }  // namespace
 
 // [Назад] в ЛЮБОМ сценарии возвращает в главное меню и сбрасывает
 // состояние диалога: экран, ожидания ввода, черновики создания,
-// выбор категории поиска и обучения.
+// путешествия, выбор категории поиска и обучения.
 void gotoMainMenu(Session& session) {
     session.screen = Screen::Main;
     session.awaiting = Input::None;
@@ -50,6 +53,8 @@ void gotoMainMenu(Session& session) {
     session.trainSkillId = 0;
     session.searchCategory.clear();
     session.lastQuery.clear();
+    session.travelWorldId = 0;
+    session.travelQuery.clear();
 }
 
 void handleMenuText(TgBot::Bot& tg, SessionStore& sessions,
@@ -88,6 +93,11 @@ void handleMenuText(TgBot::Bot& tg, SessionStore& sessions,
     }
     if (!menuButton && session.awaiting == Input::InventoryNote) {
         inv::handleNoteInput(tg, sessions, dao, chars, message);
+        return;
+    }
+    if (!menuButton && session.awaiting == Input::FractionQuery) {
+        tp::handleFractionQueryInput(tg, sessions, chars, travel, cat, chatId,
+                                     text);
         return;
     }
     if (!menuButton && session.awaiting != Input::None) {
@@ -132,6 +142,17 @@ void handleMenuText(TgBot::Bot& tg, SessionStore& sessions,
         }
     }
 
+    // --- Экран путешествия (Screen::TravelMenu) --------------------------
+    // Выбор измерения задаёт область поиска фракций; отказы (портал
+    // закрыт) не сбрасывают меню — можно выбрать другое измерение.
+    if (session.screen == Screen::TravelMenu) {
+        if (text == kMenuAthanor || text == kMenuPseudonor) {
+            tp::startFractionSearch(tg, sessions, chars, travel, cat, chatId,
+                                    text);
+            return;
+        }
+    }
+
     // --- Экран навыков (Screen::SkillsMenu) -----------------------------
     if (session.screen == Screen::SkillsMenu) {
         if (text == kMenuTraining) {
@@ -163,7 +184,15 @@ void handleMenuText(TgBot::Bot& tg, SessionStore& sessions,
     } else if (text == kMenuInventory) {
         inv::showInventoryText(tg, dao, chars, cat, chatId);
     } else if (text == kMenuTravel) {
-        tp::showPortalList(tg, chars, travel, cat, chatId);
+        // Выбор измерения: reply-меню [Атанор]/[Псевдонор]/[Назад]
+        // (Screen::TravelMenu), затем поиск фракций выбранного мира.
+        tp::showWorldMenu(tg, sessions, chars, cat, chatId);
+    } else if (text == kMenuAthanor || text == kMenuPseudonor) {
+        // Кнопки измерений при screen=Main — штатный случай после рестарта
+        // бота (сессия сброшена, клавиатура у клиента осталась): тот же
+        // запуск поиска, что и с экрана TravelMenu.
+        tp::startFractionSearch(tg, sessions, chars, travel, cat, chatId,
+                                text);
     } else if (text == kMenuSkills && hasChar) {
         // Сводка сама переключает клавиатуру на [Обучение]/[Назад]
         // (Session::screen = SkillsMenu).

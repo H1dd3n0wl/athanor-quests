@@ -8,9 +8,11 @@ GoogleTest (v1.5.12, через `FetchContent` в `CMakeLists.txt`; систем
 
 Тесты правил слоя `src/game/`: `ClassRules`, `CatalogQuery`, `TrainingService`
 (`checkSkill`/`checkSpell`), `EquipmentService` (`checkEquip`,
-`ancientMasteryLevel`), `TravelService` (порог 15 уровня, список миров,
-«что останется» при переходе) и `SkillFamilies` (лестницы ступеней,
-схлопывание листа, семейство-осведомлённые проверки). Справочники и лист
+`ancientMasteryLevel`), `TravelService` (переход к фракции: портал с 15
+уровня только между измерениями, валидация «фракция принадлежит миру
+назначения», отказ `SameFraction`, «что останется» при переходе) и
+`SkillFamilies` (лестницы ступеней, схлопывание листа, семейство-осведомлённые
+проверки). Справочники и лист
 персонажа собираются в памяти (фикстуры `makeCatalog`/`makeSheet`, для
 ступеней — `makeLadderCatalog`), PostgreSQL не нужен: `CharacterDao`
 создаётся в тестовом режиме (конструктор без аргументов) и никогда не

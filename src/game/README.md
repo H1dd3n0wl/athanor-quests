@@ -48,7 +48,7 @@
 | `TrainingService.hpp/.cpp` | Обучение навыкам и заклинаниям: требования, очки ветки, цена (рр/сс/L) |
 | `EquipmentService.hpp/.cpp` | Надевание/снятие/замена предметов, обязательные навыки Псевдонорской экипировки (Древнее мастерство, Владение оружием, Абсолютное плутовское оружие, Физическая сила) |
 | `ArtifactService.hpp/.cpp` | Выдача и надевание артефактов в слоты с правилами не-дубликата и занятости слота |
-| `TravelService.hpp/.cpp` | Портал между измерениями: с 15 уровня, со сбросом фракции; имущество (вещи, экипировка, артефакты, лошади) остаётся в прежнем мире |
+| `TravelService.hpp/.cpp` | Путешествие: переход к фракции измерения (смена страны внутри мира — всегда, между измерениями — портал с 15 уровня); имущество (вещи, экипировка, артефакты, лошади) остаётся в прежнем мире |
 | `SkillFamilies.hpp/.cpp` | Семейства навыков-ступеней: лестницы «Основы → Развитый → Искусный → Абсолютный», круги магии, «Познание X N», «Древнее мастерство N»; схлопывание листа до высшей ступени |
 | `CMakeLists.txt` | Цель `game` (явный список 8 `.cpp`) |
 
@@ -158,21 +158,29 @@ ArtifactStatus unequip(CharacterSheet&, int artifactId);
 ### `game::TravelService`
 ```cpp
 static constexpr int kPortalLevel = 15;                    // порог из энциклопедии
-Status check(const CharacterSheet&, int worldId) const;
-std::vector<Destination> destinations(const CharacterSheet&) const;  // все миры, кроме текущего
+Status checkPortal(const CharacterSheet&, int worldId) const;  // порог до поиска фракции
+Status check(const CharacterSheet&, int worldId, int fractionId) const;
 LeftBehind leftBehind(const CharacterSheet&) const;        // items/artifacts/horses
-Status travel(CharacterSheet&, int worldId);               // смена мира + reload листа
-// Status: Ok, LevelTooLow, SameWorld, UnknownWorld
+Status travel(CharacterSheet&, int worldId, int fractionId); // мир + фракция, reload
+// Status: Ok, UnknownWorld, FractionMismatch, SameFraction, LevelTooLow
 ```
 
-Портал переносит **только персонажа**: `character.world_id` меняется,
-фракция сбрасывается (она относится к прежнему миру), а имущество остаётся
-там, где лежало. Привязка к миру — в `V6__world_portals.sql`:
+Путешествие — переход к фракции выбранного измерения. Смена страны внутри
+своего мира доступна всегда (меняется только `character.fraction_id`);
+в другое измерение — портал с 15 уровня: меняются `character.world_id` и
+фракция, а имущество остаётся там, где лежало. Привязка к миру — в
+`V6__world_portals.sql`:
 `item_instance.world_id`, `character_equipment.world_id` (PK
 `(character_id, world_id, equipment_slot_id)`), `character_artifact.world_id`
 (+ частичный уникальный индекс слота в пределах мира),
 `character_horse.world_id`. Поэтому в каждом мире у персонажа свой комплект
 экипировки и свои артефакты: вернувшись, он находит прежний.
+
+`UnknownWorld`/`FractionMismatch` в нормальном сценарии бота невозможны
+(поиск ограничен выбранным измерением) — это валидация недоверенного входа
+(callback-данных клиента и прямых вызовов) на границе game-слоя: DAO
+бизнес-ограничений не накладывает. `SameFraction` — повторный выбор
+фракции, в которой персонаж уже состоит.
 
 Знания и сила миром не ограничены — навыки, заклинания, мана и очки
 прокачки (`character_skill`/`character_spell`/`character_branch_points`)

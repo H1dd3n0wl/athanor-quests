@@ -1,6 +1,7 @@
 #include "Config.hpp"
 #include "ArtifactService.hpp"
 #include "CharacterService.hpp"
+#include "ClassRules.hpp"
 #include "CommandBus.hpp"
 #include "EquipmentService.hpp"
 #include "SessionStore.hpp"
@@ -245,7 +246,7 @@ int main() {
     bot::assets::registerAssets(bus, tg, chars, cat);
     bot::inv::registerInventory(bus, tg, sessions, chars, equipment, cat);
     bot::af::registerArtifacts(bus, tg, chars, artifacts, cat);
-    bot::tp::registerPortals(bus, tg, chars, travel, cat);
+    bot::tp::registerPortals(bus, tg, sessions, chars, travel, cat);
     bus.command("start", [&tg, &sessions](TgBot::Message::Ptr message) {
         bot::Session& session = sessions.forUser(message->chat->id);
         session.screen = bot::Screen::Main;
@@ -512,11 +513,100 @@ int main() {
           "кнопка другой категории: категория поиска переключилась");
     type("Назад");
 
+    // ----------------- Путешествие: измерение → фракция -------------------
+    std::cout << "== Путешествие: измерение → фракция ==\n";
+    // Мир и фракция персонажа в БД (одна строка — игрок один).
+    auto charRow = [&]() {
+        pqxx::nontransaction tx(conn);
+        return tx.exec("SELECT world_id, fraction_id FROM character "
+                       "WHERE player_id = (SELECT id FROM player WHERE "
+                       "telegram_id = $1)",
+                       pqxx::params(chatId))[0];
+    };
+
     type("Путешествие");
-    check(lastTextContains(fake, "Порталы"),
-          "[Путешествие]: экран порталов");
-    check(!lastTextContains(fake, "К листу"),
-          "кнопки «К листу» на портале больше нет");
+    check(lastTextContains(fake, "выберите измерение"),
+          "[Путешествие]: выбор измерения (reply-меню)");
+    {
+        const auto kb = replyKeyboardOf(fake);
+        check(std::find(kb.begin(), kb.end(), std::string("Атанор")) !=
+                      kb.end() &&
+                  std::find(kb.begin(), kb.end(), std::string("Псевдонор")) !=
+                      kb.end() &&
+                  std::find(kb.begin(), kb.end(), std::string("Назад")) !=
+                      kb.end(),
+              "reply-меню путешествия: [Атанор]/[Псевдонор]/[Назад]");
+    }
+
+    // Свой мир — смена страны, доступна с любого уровня (персонаж в
+    // Атаноре, уровень 1).
+    type("Атанор");
+    check(lastTextContains(fake, "Поиск фракций"),
+          "[Атанор]: ожидание запроса по фракциям своего мира");
+    type("несуществуе");
+    check(lastTextContains(fake, "фракций не найдено"),
+          "пустой результат: ожидание запроса сохранено");
+    type("ард");
+    const std::optional<std::string> homeFrac = firstButton(fake, "tp:frac:");
+    check(homeFrac.has_value() && anyTextContains(fake, "Фракции (Атанор)"),
+          "результаты: inline-кнопки фракций Атанора");
+    press(*homeFrac);
+    check(lastTextContains(fake, "внутри мира") &&
+              lastTextContains(fake, "остаются с вами") &&
+              firstButton(fake, "tp:no").has_value(),
+          "подтверждение смены страны: имущество остаётся с вами, есть "
+          "[Отмена]");
+    const std::optional<std::string> homeGo = firstButton(fake, "tp:yes:");
+    check(homeGo.has_value(), "кнопка [🚪 Войти] на подтверждении");
+    press(*homeGo);
+    check(anyTextContains(fake, "Переход выполнен"),
+          "переход к стране выполнен (уровень 1, без портала)");
+    check(charRow()[0].as<int>() == 1 && !charRow()[1].is_null(),
+          "в БД: мир прежний, фракция записана");
+
+    // Повторный выбор той же фракции — вежливый отказ (SameFraction).
+    type("Путешествие");
+    type("Атанор");
+    type("ард");
+    press(*homeFrac);
+    check(lastTextContains(fake, "уже во фракции"),
+          "повторный выбор фракции — отказ SameFraction");
+
+    // Чужое измерение до 15 уровня: портал закрыт, поиска не будет.
+    type("Псевдонор");
+    check(lastTextContains(fake, "Портал закрыт"),
+          "[Псевдонор] до 15 уровня: портал закрыт");
+
+    // Гейммастер начисляет очки до 15 уровня: уровень — сумма потраченных
+    // очков (game::refreshLevel), кэш перезаписывается.
+    {
+        auto sheet = chars.activeSheet(chatId);
+        dao.addBranchPoints(sheet->character.id,
+                            sheet->character.classId.value_or(0),
+                            game::TravelService::kPortalLevel -
+                                sheet->character.level);
+        chars.reload(*sheet);
+        game::refreshLevel(*sheet);
+        dao.updateCharacter(sheet->character);
+    }
+
+    type("Псевдонор");
+    check(lastTextContains(fake, "Поиск фракций"),
+          "[Псевдонор] с 15 уровня: поиск фракций Псевдонора");
+    type("Аэн");
+    const std::optional<std::string> awayFrac = firstButton(fake, "tp:frac:");
+    check(awayFrac.has_value(), "результаты: фракции Псевдонора");
+    press(*awayFrac);
+    check(lastTextContains(fake, "Здесь останется"),
+          "подтверждение портала: что останется в Атаноре");
+    const std::optional<std::string> awayGo = firstButton(fake, "tp:yes:");
+    check(awayGo.has_value(), "кнопка [🚪 Войти] на подтверждении портала");
+    press(*awayGo);
+    check(anyTextContains(fake, "Переход выполнен") &&
+              anyTextContains(fake, "В прежнем мире («Атанор») осталось"),
+          "переход в Псевдонор: сводка «что осталось» и лист");
+    check(charRow()[0].as<int>() == 2 && !charRow()[1].is_null(),
+          "в БД: мир 2 (Псевдонор), фракция записана");
 
     // ----------------- Этап D: рестарт бота --------------------------------
     std::cout << "== Этап D: рестарт (сессии сброшены) ==\n";
@@ -547,7 +637,7 @@ int main() {
     // не покрытые кнопками команды — простым описанием.
     type("Помощь");
     check(lastTextContains(fake, "Главное меню (клавиатура после /start)") &&
-              lastTextContains(fake, "[Путешествие] — порталы") &&
+              lastTextContains(fake, "[Путешествие] — переход к фракции") &&
               lastTextContains(fake, "У команд пока нет кнопок"),
           "[Помощь]: /help описывает кнопки и не покрытые команды");
     type("/help");

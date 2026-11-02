@@ -61,6 +61,21 @@ inline std::shared_ptr<TgBot::ReplyKeyboardMarkup> characterMenuKeyboard() {
     return kb;
 }
 
+// Reply-меню путешествия: выбор измерения задаёт область поиска фракций
+// ([Атанор]/[Псевдонор]); «Назад» возвращает в главное меню. Тексты
+// дублируются константами kMenuAthanor/kMenuPseudonor в text_router.cpp
+// и kAthanor/kPseudonor в portals.cpp (там — резолв id по имени).
+inline std::shared_ptr<TgBot::ReplyKeyboardMarkup> travelMenuKeyboard() {
+    auto kb = std::make_shared<TgBot::ReplyKeyboardMarkup>();
+    kb->resizeKeyboard = true;
+    kb->keyboard = {
+        {detail::kbButton("Атанор")},
+        {detail::kbButton("Псевдонор")},
+        {detail::kbButton("Назад")},
+    };
+    return kb;
+}
+
 
 
 }  // namespace bot

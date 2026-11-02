@@ -71,7 +71,7 @@ BotApp::BotApp(const app::Config& cfg)
     assets::registerAssets(bus_, tg_, characters_, cat_);
     inv::registerInventory(bus_, tg_, sessions_, characters_, equipment_, cat_);
     af::registerArtifacts(bus_, tg_, characters_, artifacts_, cat_);
-    tp::registerPortals(bus_, tg_, characters_, travel_, cat_);
+    tp::registerPortals(bus_, tg_, sessions_, characters_, travel_, cat_);
 }
 
 void BotApp::run() {

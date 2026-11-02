@@ -1,6 +1,6 @@
 // Юнит-тесты правил game/: ClassRules, CatalogQuery, TrainingService
 // (checkSkill/checkSpell), EquipmentService (checkEquip/ancientMasteryLevel)
-// и TravelService (портал с 15 уровня).
+// и TravelService (переход к фракции, портал между измерениями с 15 уровня).
 //
 // Без БД: справочники собираются в памяти (makeCatalog), лист персонажа —
 // makeSheet, CharacterDao создаётся в тестовом режиме (без соединения) —
@@ -54,6 +54,15 @@ repository::Catalog makeCatalog() {
     cat.equipmentTypes = {{1, "Шлем"}, {2, "Оружие"}, {3, "Other"},
                           {4, "Щит"}};
     cat.equipmentSlots = {{1, "Шлем"}, {2, "Оружие"}, {3, "Щит"}};
+
+    // Фракции: по паре в Атаноре и одна в Псевдоноре — проверки перехода
+    // к стране и валидации «фракция принадлежит миру назначения».
+    cat.fractions = {{.id = 401, .worldId = 1, .name = "Таранон",
+                      .race = "Люди"},
+                     {.id = 402, .worldId = 1, .name = "Сентор",
+                      .race = "Союз фракций"},
+                     {.id = 403, .worldId = 2, .name = "Инфернополь",
+                      .race = "Темные маги"}};
 
     // Навыки: атанорские (мир 1) и псевдонорские (мир 2, цена в L).
     model::Skill talent{.id = 101, .worldId = 1, .name = "Удар",
@@ -427,22 +436,34 @@ TEST(CharacterServiceRuleTest, WorldWalletFollowsWorld) {
 
 // --- TravelService -------------------------------------------------------------
 
-// Портал открывается с 15 уровня (правило энциклопедии). Ниже — отказ,
-// причём travel() не трогает ни БД, ни лист.
-TEST(TravelServiceTest, LowLevelPortalClosed) {
+// Портальный порог (после выбора измерения, до поиска фракции): гейт
+// применяется только к чужому миру — смена страны внутри своего мира
+// доступна с любого уровня.
+TEST(TravelServiceTest, PortalGateOnlyForOtherWorld) {
     static repository::CharacterDao testDao;  // без соединения
     const repository::Catalog& cat = testCatalog();
     const game::CharacterService chars(testDao, cat);
-    game::TravelService travel(testDao, cat, chars);
+    const game::TravelService travel(testDao, cat, chars);
 
     model::CharacterSheet sheet = makeSheet();
-    sheet.character.level = TravelService::kPortalLevel - 1;
-    EXPECT_EQ(travel.check(sheet, 2), TravelService::Status::LevelTooLow);
-    EXPECT_EQ(travel.travel(sheet, 2), TravelService::Status::LevelTooLow);
-    EXPECT_EQ(sheet.character.worldId, 1);  // мир не изменился
+    sheet.character.level = 1;
+    EXPECT_EQ(travel.checkPortal(sheet, 1), TravelService::Status::Ok);
+    EXPECT_EQ(travel.checkPortal(sheet, 2), TravelService::Status::LevelTooLow);
+    sheet.character.level = TravelService::kPortalLevel;
+    EXPECT_EQ(travel.checkPortal(sheet, 2), TravelService::Status::Ok);
+    // Неизвестный мир — ошибка данных, а не правило уровня.
+    EXPECT_EQ(travel.checkPortal(sheet, 999),
+              TravelService::Status::UnknownWorld);
+    sheet.character.level = 1;
+    EXPECT_EQ(travel.checkPortal(sheet, 999),
+              TravelService::Status::UnknownWorld);
 }
 
-TEST(TravelServiceTest, OpenPortalAndSharedWorldUnknownWorld) {
+// Полная проверка перехода: фракция обязана принадлежать миру назначения,
+// свой мир не требует портала. В нормальном сценарии бота FractionMismatch
+// невозможен (поиск ограничен выбранным измерением) — это валидация
+// недоверенного входа (callback-данных) на границе game-слоя.
+TEST(TravelServiceTest, FractionMustBelongToDestinationWorld) {
     static repository::CharacterDao testDao;
     const repository::Catalog& cat = testCatalog();
     const game::CharacterService chars(testDao, cat);
@@ -450,34 +471,55 @@ TEST(TravelServiceTest, OpenPortalAndSharedWorldUnknownWorld) {
 
     model::CharacterSheet sheet = makeSheet();
     sheet.character.level = TravelService::kPortalLevel;
-    EXPECT_EQ(travel.check(sheet, 2), TravelService::Status::Ok);
-    // Тот же мир — переходить некуда, даже с открытым порталом.
-    EXPECT_EQ(travel.check(sheet, 1), TravelService::Status::SameWorld);
-    // Неизвестный мир — ошибка данных, а не правило уровня: проверяется
-    // раньше уровня и текущего мира.
-    EXPECT_EQ(travel.check(sheet, 999), TravelService::Status::UnknownWorld);
+    // Чужой мир при открытом портале и корректной фракции.
+    EXPECT_EQ(travel.check(sheet, 2, 403), TravelService::Status::Ok);
+    // Фракция своего мира (или неизвестная) при переходе в чужой — расхождение.
+    EXPECT_EQ(travel.check(sheet, 2, 401), TravelService::Status::FractionMismatch);
+    EXPECT_EQ(travel.check(sheet, 2, 999), TravelService::Status::FractionMismatch);
+    // Свой мир: портал не нужен даже на 1 уровне, чужая фракция — отказ.
     sheet.character.level = 1;
-    EXPECT_EQ(travel.check(sheet, 999), TravelService::Status::UnknownWorld);
+    EXPECT_EQ(travel.check(sheet, 1, 402), TravelService::Status::Ok);
+    EXPECT_EQ(travel.check(sheet, 1, 403), TravelService::Status::FractionMismatch);
+    EXPECT_EQ(travel.check(sheet, 999, 401), TravelService::Status::UnknownWorld);
 }
 
-// Список назначений — все миры справочника, кроме текущего.
-TEST(TravelServiceTest, DestinationsExcludeCurrentWorld) {
+// Персонаж уже состоит во фракции — повторный «переход» в неё отклоняется.
+TEST(TravelServiceTest, SameFractionRefused) {
     static repository::CharacterDao testDao;
     const repository::Catalog& cat = testCatalog();
     const game::CharacterService chars(testDao, cat);
     const game::TravelService travel(testDao, cat, chars);
 
-    model::CharacterSheet sheet = makeSheet();  // Атанор (1)
-    const auto fromAthanor = travel.destinations(sheet);
-    ASSERT_EQ(fromAthanor.size(), 1u);
-    EXPECT_EQ(fromAthanor.front().worldId, 2);
-    EXPECT_EQ(fromAthanor.front().name, "Псевдонор");
+    model::CharacterSheet sheet = makeSheet();
+    sheet.character.level = 1;
+    sheet.character.fractionId = 402;  // Сентор, Атанор
+    EXPECT_EQ(travel.check(sheet, 1, 402), TravelService::Status::SameFraction);
+    // Другая страна своего мира — переход возможен.
+    EXPECT_EQ(travel.check(sheet, 1, 401), TravelService::Status::Ok);
+    // Фракция без принадлежности (персонаж «нейтрал») — переход возможен.
+    sheet.character.fractionId.reset();
+    EXPECT_EQ(travel.check(sheet, 1, 402), TravelService::Status::Ok);
+}
 
-    sheet.character.worldId = 2;
-    const auto fromPseudonor = travel.destinations(sheet);
-    ASSERT_EQ(fromPseudonor.size(), 1u);
-    EXPECT_EQ(fromPseudonor.front().worldId, 1);
-    EXPECT_EQ(fromPseudonor.front().name, "Атанор");
+// Отказы travel() не мутируют ни БД, ни лист (Ok-путь пишет через DAO —
+// территория интеграционных проверок demo/sim).
+TEST(TravelServiceTest, TravelRefusalsDoNotMutateSheet) {
+    static repository::CharacterDao testDao;
+    const repository::Catalog& cat = testCatalog();
+    const game::CharacterService chars(testDao, cat);
+    game::TravelService travel(testDao, cat, chars);
+
+    model::CharacterSheet sheet = makeSheet();
+    sheet.character.level = 1;
+    sheet.character.fractionId = 402;
+    EXPECT_EQ(travel.travel(sheet, 2, 403), TravelService::Status::LevelTooLow);
+    EXPECT_EQ(travel.travel(sheet, 1, 402), TravelService::Status::SameFraction);
+    EXPECT_EQ(travel.travel(sheet, 999, 401),
+              TravelService::Status::UnknownWorld);
+    EXPECT_EQ(travel.travel(sheet, 1, 403),
+              TravelService::Status::FractionMismatch);
+    EXPECT_EQ(sheet.character.worldId, 1);       // мир не изменился
+    EXPECT_EQ(sheet.character.fractionId, 402);  // фракция не изменилась
 }
 
 // «Что останется» перед переходом: вещи, артефакты и лошади текущего мира.
@@ -575,8 +617,10 @@ TEST(CatalogQueryTest, SearchAllSumsCategories) {
     const repository::Catalog& cat = testCatalog();
     const game::GlobalSearch all = game::searchAll(cat, "");
     EXPECT_EQ(all.total(),
-              cat.items.size() + cat.skills.size() + cat.spells.size());
+              cat.items.size() + cat.skills.size() + cat.spells.size() +
+                  cat.fractions.size());
     EXPECT_EQ(all.items.size(), cat.items.size());
+    EXPECT_EQ(all.fractions.size(), cat.fractions.size());
 
     // «магии» — только в именах трёх кругов (103, 114, 115).
     const game::GlobalSearch circles = game::searchAll(cat, "магии");

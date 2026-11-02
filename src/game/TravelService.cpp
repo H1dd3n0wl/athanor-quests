@@ -9,23 +9,35 @@ TravelService::TravelService(repository::CharacterDao& dao,
                              const CharacterService& chars)
     : dao_(dao), cat_(cat), chars_(chars) {}
 
-TravelService::Status TravelService::check(
+TravelService::Status TravelService::checkPortal(
     const model::CharacterSheet& sheet, int worldId) const {
     if (!repository::byId(cat_.worlds, cat_.worldIdx, worldId))
         return Status::UnknownWorld;
-    if (worldId == sheet.character.worldId) return Status::SameWorld;
-    // Портал открывается только с 15 уровня: ниже — ходить некуда.
-    if (sheet.character.level < kPortalLevel) return Status::LevelTooLow;
+    // Портал открывается только с 15 уровня — и только для чужого мира:
+    // внутри своего мира персонаж просто меняет страну (фракцию).
+    if (worldId != sheet.character.worldId &&
+        sheet.character.level < kPortalLevel)
+        return Status::LevelTooLow;
     return Status::Ok;
 }
 
-std::vector<TravelService::Destination> TravelService::destinations(
-    const model::CharacterSheet& sheet) const {
-    std::vector<Destination> out;
-    for (const model::World& world : cat_.worlds)
-        if (world.id != sheet.character.worldId)
-            out.push_back({world.id, world.name});
-    return out;
+TravelService::Status TravelService::check(
+    const model::CharacterSheet& sheet, int worldId, int fractionId) const {
+    const Status portal = checkPortal(sheet, worldId);
+    if (portal != Status::Ok) return portal;
+
+    // Фракция обязана принадлежать миру назначения: бот ищет только по
+    // фракциям выбранного измерения, так что расхождение — недоверенный
+    // ввод callback-данных, а не ветка сценария.
+    const model::Fraction* fraction =
+        repository::byId(cat_.fractions, cat_.fractionIdx, fractionId);
+    if (!fraction || fraction->worldId != worldId)
+        return Status::FractionMismatch;
+    // Повторный выбор своей фракции — не переход.
+    if (sheet.character.fractionId &&
+        *sheet.character.fractionId == fractionId)
+        return Status::SameFraction;
+    return Status::Ok;
 }
 
 TravelService::LeftBehind TravelService::leftBehind(
@@ -38,16 +50,18 @@ TravelService::LeftBehind TravelService::leftBehind(
 }
 
 TravelService::Status TravelService::travel(model::CharacterSheet& sheet,
-                                            int worldId) {
-    const Status status = check(sheet, worldId);
+                                            int worldId, int fractionId) {
+    const Status status = check(sheet, worldId, fractionId);
     if (status != Status::Ok) return status;
 
-    // Фракция принадлежит прежнему миру — при переходе сбрасывается.
-    // Имущество не трогаем: у вещей, экипировки, артефактов и лошадей
-    // свой world_id (V6), поэтому они просто перестают быть видны.
-    dao_.setCharacterLocation(sheet.character.id, worldId, std::nullopt);
+    // Свой мир — смена страны, чужой — портал: в обоих случаях пишется
+    // пара (мир, фракция) одной записью. Имущество не трогаем: у вещей,
+    // экипировки, артефактов и лошадей свой world_id (V6), поэтому при
+    // смене измерения оно просто перестаёт быть видным, а внутри мира
+    // остаётся с персонажем.
+    dao_.setCharacterLocation(sheet.character.id, worldId, fractionId);
     sheet.character.worldId = worldId;
-    sheet.character.fractionId.reset();
+    sheet.character.fractionId = fractionId;
     chars_.reload(sheet);
     return Status::Ok;
 }

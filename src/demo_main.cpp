@@ -464,12 +464,23 @@ int main() {
             }
         }
 
-        // Этап 5: портал между измерениями. С 15 уровня персонаж ходит между
-        // мирами, но имущество остаётся там, где лежало (V6__world_portals).
-        std::cout << "=== Этап 5: портал между измерениями ===\n";
-        if (pseudonorId == athanorId) {
-            std::cout << "Псевдонора нет в справочнике — сцена портала "
-                         "пропущена.\n";
+        // Этап 5: переходы между странами и измерениями. Внутри своего
+        // мира персонаж меняет фракцию; между измерениями — портал: с 15
+        // уровня, имущество остаётся там, где лежало (V6__world_portals).
+        std::cout << "=== Этап 5: переходы между странами и измерениями ===\n";
+        // Фракции-пункты назначения: первые попавшиеся по каждому миру.
+        const model::Fraction* pseudonorFraction = nullptr;
+        const model::Fraction* athanorFraction = nullptr;
+        for (const model::Fraction& fraction : cat.fractions) {
+            if (fraction.worldId == pseudonorId && pseudonorFraction == nullptr)
+                pseudonorFraction = &fraction;
+            if (fraction.worldId == athanorId && athanorFraction == nullptr)
+                athanorFraction = &fraction;
+        }
+        if (pseudonorId == athanorId || pseudonorFraction == nullptr ||
+            athanorFraction == nullptr) {
+            std::cout << "Псевдонора или его фракций нет в справочнике — "
+                         "сцена переходов пропущена.\n";
         } else {
             game::TravelService travel(dao, cat, characters);
             const auto portalStatus = [](game::TravelService::Status status) {
@@ -477,8 +488,10 @@ int main() {
                     case game::TravelService::Status::Ok: return "Ok";
                     case game::TravelService::Status::LevelTooLow:
                         return "LevelTooLow";
-                    case game::TravelService::Status::SameWorld:
-                        return "SameWorld";
+                    case game::TravelService::Status::SameFraction:
+                        return "SameFraction";
+                    case game::TravelService::Status::FractionMismatch:
+                        return "FractionMismatch";
                     case game::TravelService::Status::UnknownWorld:
                         return "UnknownWorld";
                 }
@@ -491,10 +504,11 @@ int main() {
                            std::to_string(left.horses) + " лошадей";
                 };
 
-            // 1. Ниже 15 уровня портал закрыт.
+            // 1. Ниже 15 уровня портал в чужое измерение закрыт.
             std::cout << "Портал на уровне " << warriorSheet.character.level
                       << ": "
-                      << portalStatus(travel.check(warriorSheet, pseudonorId))
+                      << portalStatus(travel.check(warriorSheet, pseudonorId,
+                                                   pseudonorFraction->id))
                       << "\n";
 
             // 2. Гейммастер начисляет очки ветки до 15 уровня: уровень —
@@ -511,9 +525,9 @@ int main() {
             }
             std::cout << "Очки ветки начислены: уровень "
                       << warriorSheet.character.level << ", портал: "
-                      << portalStatus(travel.check(warriorSheet, pseudonorId))
-                      << ", миров на выбор: "
-                      << travel.destinations(warriorSheet).size() << "\n";
+                      << portalStatus(travel.check(warriorSheet, pseudonorId,
+                                                   pseudonorFraction->id))
+                      << "\n";
 
             // 3. Что останется в Атаноре при переходе.
             const game::TravelService::LeftBehind athanorLeft =
@@ -521,12 +535,15 @@ int main() {
             std::cout << "В Атаноре останется: " << leftText(athanorLeft)
                       << "\n";
 
-            // 4. Переход: меняется мир персонажа, лист перечитывается — в
-            // нём только имущество нового мира.
+            // 4. Переход к фракции назначения: меняется мир персонажа и
+            // записывается фракция, лист перечитывается — в нём только
+            // имущество нового мира.
             std::cout << "Переход: "
-                      << portalStatus(
-                             travel.travel(warriorSheet, pseudonorId))
+                      << portalStatus(travel.travel(warriorSheet, pseudonorId,
+                                                    pseudonorFraction->id))
                       << ", мир " << warriorSheet.character.worldId
+                      << ", фракция "
+                      << warriorSheet.character.fractionId.value_or(0)
                       << ", вещей " << warriorSheet.items.size()
                       << ", артефактов " << warriorSheet.artifactIds.size()
                       << ", лошадей " << warriorSheet.horseIds.size()
@@ -548,10 +565,37 @@ int main() {
                           << ", вещей " << warriorSheet.items.size() << "\n";
             }
 
-            // 6. Возврат: прежнее имущество на месте, выданное осталось в
+            // 6. Смена страны внутри Псевдонора — без портала; повторный
+            // выбор той же фракции отклоняется (SameFraction).
+            const model::Fraction* otherFraction = nullptr;
+            for (const model::Fraction& fraction : cat.fractions)
+                if (fraction.worldId == pseudonorId &&
+                    fraction.id != pseudonorFraction->id) {
+                    otherFraction = &fraction;
+                    break;
+                }
+            if (otherFraction != nullptr) {
+                std::cout << "Смена страны в Псевдоноре: "
+                          << portalStatus(travel.travel(warriorSheet,
+                                                        pseudonorId,
+                                                        otherFraction->id))
+                          << ", мир " << warriorSheet.character.worldId
+                          << ", фракция "
+                          << warriorSheet.character.fractionId.value_or(0)
+                          << "\n";
+                std::cout << "Повторный выбор «" << otherFraction->name
+                          << "»: "
+                          << portalStatus(travel.travel(warriorSheet,
+                                                        pseudonorId,
+                                                        otherFraction->id))
+                          << "\n";
+            }
+
+            // 7. Возврат: прежнее имущество на месте, выданное осталось в
             // Псевдоноре.
             std::cout << "Возврат в Атанор: "
-                      << portalStatus(travel.travel(warriorSheet, athanorId))
+                      << portalStatus(travel.travel(warriorSheet, athanorId,
+                                                    athanorFraction->id))
                       << ", вещей " << warriorSheet.items.size() << " (было "
                       << athanorLeft.items << "), артефактов "
                       << warriorSheet.artifactIds.size() << " (было "
