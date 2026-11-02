@@ -18,6 +18,11 @@ namespace bot::wiki {
 void registerWiki(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
                   const repository::Catalog& cat);
 
+// Открывает флоу поиска: ожидание запроса одним текстом (кнопка
+// [Справочник] главного меню и команда /search — одно и то же).
+void startSearch(TgBot::Bot& tg, SessionStore& sessions,
+                 std::int64_t chatId);
+
 // Регистрирует команды-ярлыки (/item, /spell, ...): поиск сразу в одной
 // категории, та же механика страниц и карточек, что и у /search.
 void registerAliases(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,

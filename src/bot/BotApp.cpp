@@ -3,6 +3,7 @@
 #include "artifacts.hpp"
 #include "assets.hpp"
 #include "character.hpp"
+#include "help_text.hpp"
 #include "init_db.hpp"
 #include "inventory.hpp"
 #include "keyboards.hpp"
@@ -114,21 +115,14 @@ void BotApp::registerHandlers() {
         tg_.getApi().sendMessage(message->chat->id,
                                  "АтанорКвесты: справочник по мирам и трекер "
                                  "персонажа.\n"
-                                 "Разделы — кнопками ниже, справочные "
-                                 "команды: /help.",
+                                 "Разделы и справка — кнопками ниже.",
                                  nullptr, nullptr, mainMenuKeyboard());
     });
 
+    // /help = кнопка [Помощь] главного меню; текст общий — bot::help::text()
+    // (команды, покрытые кнопками, описаны с точки зрения кнопок).
     bus_.command("help", [this](TgBot::Message::Ptr message) {
-        CommandBus::reply(
-            tg_, message->chat->id,
-            "Справочник: умный поиск /search, ярлыки /item, /spell, /skill, "
-            "/creature, /fraction, /horse, /stone, /potion, /artifact.\n"
-            "Персонаж: /characters, /newchar, /character, /train, "
-            "/resurrect (гибель: −уровень×5 рр).\n"
-            "Инвентарь: /inventory, /give, /artifacts, /wallet.\n"
-            "Путешествия: /portal — переход в другой мир с 15 уровня "
-            "(имущество остаётся).");
+        CommandBus::reply(tg_, message->chat->id, help::text());
     });
 
     // Текст без команды (кнопки reply-меню и ответы на «ожидание ввода») —

@@ -1,5 +1,6 @@
 #include "text_router.hpp"
 
+#include "help_text.hpp"
 #include "keyboards.hpp"
 
 #include <algorithm>
@@ -26,13 +27,14 @@ constexpr const char* kMenuEquipment = "Экипировка";
 constexpr const char* kMenuArtifacts = "Артефакты";
 constexpr const char* kMenuTraining = "Обучение";
 constexpr const char* kMenuBack = "Назад";
+constexpr const char* kMenuHelp = "Помощь";
 
 // Все тексты кнопок reply-клавиатур: используются при проверке
 // идемпотентности (см. handleMenuText).
 const char* const kMenuButtons[] = {
     kMenuCharacter, kMenuInventory, kMenuWiki,     kMenuTravel,
     kMenuSkills,    kMenuSpells,    kMenuEquipment, kMenuArtifacts,
-    kMenuTraining,  kMenuBack,
+    kMenuTraining,  kMenuBack,      kMenuHelp,
 };
 
 }  // namespace
@@ -78,6 +80,14 @@ void handleMenuText(TgBot::Bot& tg, SessionStore& sessions,
     if (!menuButton && session.awaiting != Input::None) {
         CommandBus::reply(tg, chatId,
                           "Ожидание ввода ещё не подключено.");
+        return;
+    }
+
+    // --- [Помощь] -------------------------------------------------------
+    // Кнопка главного меню (дрессируется и по тексту из любого экрана,
+    // как команда /help) — единый текст из help_text.
+    if (text == kMenuHelp) {
+        CommandBus::reply(tg, chatId, help::text());
         return;
     }
 
@@ -132,9 +142,9 @@ void handleMenuText(TgBot::Bot& tg, SessionStore& sessions,
     // старые кнопки не выглядели «сломанными».
     const bool hasChar = static_cast<bool>(chars.activeSheet(chatId));
     if (text == kMenuWiki) {
-        CommandBus::reply(tg, chatId,
-                          "Справочник: /search — умный поиск по всем "
-                          "разделам, или команда-ярлык (см. /help).");
+        // Кнопка сам открывает флоу поиска (то же, что /search): ожидание
+        // запроса → сгруппированные результаты с inline-карточками.
+        wiki::startSearch(tg, sessions, chatId);
     } else if (text == kMenuCharacter) {
         chars::showCharacterList(tg, dao, chars, cat, chatId, "");
     } else if (text == kMenuInventory) {

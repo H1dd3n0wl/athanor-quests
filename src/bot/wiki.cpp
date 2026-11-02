@@ -267,14 +267,19 @@ void sendEntityCard(TgBot::Bot& tg, const repository::Catalog& cat,
     sendCard(tg, cat, chatId, code, id, false);
 }
 
+void startSearch(TgBot::Bot& tg, SessionStore& sessions,
+                 std::int64_t chatId) {
+    Session& session = sessions.forUser(chatId);
+    session.awaiting = Input::SearchQuery;
+    CommandBus::reply(tg, chatId,
+                      "Введите запрос: ищу по названию и описанию во всех "
+                      "разделах энциклопедии.");
+}
+
 void registerWiki(CommandBus& bus, TgBot::Bot& tg, SessionStore& sessions,
                   const repository::Catalog& cat) {
     bus.command("search", [&tg, &sessions](TgBot::Message::Ptr message) {
-        Session& session = sessions.forUser(message->chat->id);
-        session.awaiting = Input::SearchQuery;
-        CommandBus::reply(tg, message->chat->id,
-                          "Введите запрос: ищу по названию и описанию во всех "
-                          "разделах энциклопедии.");
+        startSearch(tg, sessions, message->chat->id);
     });
 
     bus.callback("wiki:cat:",

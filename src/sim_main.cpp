@@ -9,6 +9,7 @@
 #include "artifacts.hpp"
 #include "assets.hpp"
 #include "character.hpp"
+#include "help_text.hpp"
 #include "init_db.hpp"
 #include "inventory.hpp"
 #include "keyboards.hpp"
@@ -240,9 +241,14 @@ int main() {
         tg.getApi().sendMessage(
             message->chat->id,
             "АтанорКвесты: симуляция, главное меню.\n"
-            "Разделы — кнопками ниже, справочные команды: /help.",
+            "Разделы и справка — кнопками ниже.",
             nullptr, nullptr, bot::mainMenuKeyboard());
     });
+    bus.command("help",
+                [&tg](TgBot::Message::Ptr message) {
+                    bot::CommandBus::reply(tg, message->chat->id,
+                                           bot::help::text());
+                });
     bus.onText([&](TgBot::Message::Ptr message) {
         bot::handleMenuText(tg, sessions, chars, travel, dao, cat, message);
     });
@@ -286,6 +292,11 @@ int main() {
     // ----------------- Этап A: полный сценарий создания -------------------
     std::cout << "== Этап A: создание персонажа ==\n";
     type("/start");
+    {
+        const auto kb = replyKeyboardOf(fake);
+        check(std::find(kb.begin(), kb.end(), std::string("Помощь")) != kb.end(),
+              "главное меню содержит [Помощь]");
+    }
     type("Персонаж");
     check(lastTextContains(fake, "Персонажей нет"),
           "пустой список персонажей");
@@ -473,6 +484,17 @@ int main() {
     type("Назад");
     check(lastTextContains(fake, "Главное меню"),
           "двойной [Назад] безопасен");
+
+    // [Помощь] и /help — один текст: кнопки описаны с точки зрения кнопок,
+    // не покрытые кнопками команды — простым описанием.
+    type("Помощь");
+    check(lastTextContains(fake, "Главное меню (клавиатура после /start)") &&
+              lastTextContains(fake, "[Путешествие] — порталы") &&
+              lastTextContains(fake, "У команд пока нет кнопок"),
+          "[Помощь]: /help описывает кнопки и не покрытые команды");
+    type("/help");
+    check(lastTextContains(fake, "У команд пока нет кнопок"),
+          "/help — тот же текст, что и кнопка [Помощь]");
 
     type("Ничегос");
     check(lastTextContains(fake, "Не понял") &&

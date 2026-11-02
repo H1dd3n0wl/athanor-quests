@@ -6,6 +6,7 @@ set(BOT_SOURCES
     artifacts.cpp
     assets.cpp
     character.cpp
+    help_text.cpp
     inventory.cpp
     portals.cpp
     training.cpp

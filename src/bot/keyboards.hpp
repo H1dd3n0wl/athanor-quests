@@ -30,8 +30,9 @@ inline std::shared_ptr<TgBot::InlineKeyboardButton> cbButton(
     return button;
 }
 
-// Главное reply-меню: четыре раздела (в столбик). Тексты кнопок
-// дублируются константами kMenu* в BotApp.cpp, там же — обработка нажатий.
+// Главное reply-меню: пять разделов (в столбик). Тексты кнопок
+// дублируются константами kMenu* в text_router.cpp, там же — обработка
+// нажатий.
 inline std::shared_ptr<TgBot::ReplyKeyboardMarkup> mainMenuKeyboard() {
     auto kb = std::make_shared<TgBot::ReplyKeyboardMarkup>();
     kb->resizeKeyboard = true;
@@ -40,6 +41,7 @@ inline std::shared_ptr<TgBot::ReplyKeyboardMarkup> mainMenuKeyboard() {
         {detail::kbButton("Инвентарь")},
         {detail::kbButton("Справочник")},
         {detail::kbButton("Путешествие")},
+        {detail::kbButton("Помощь")},
     };
     return kb;
 }
